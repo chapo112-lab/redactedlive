@@ -35,7 +35,7 @@ Big picture, the **player** (▶/⏸, ⏹, seek, song name, 🎵 Load song, ❄ 
 | Color Peel | Red/blue outlines peel and zap out on every beat |
 | Radial Shake Wild | Shake on every hit plus radial bursts and wild break-outs, no color shift |
 | Static Meltdown | Prism color + radial static + shake; the heaviest |
-| Soft Flash ⭐ | Starred, pinned first. Same energy without strobing: inverts only blend 30–50% (a full one at most every 2 s), brightness held in 0.22–0.78 and slew-limited, ≤3 hard swings per second, complementary color pops at matched brightness. Same limiter as redactedMosh "Soft Flash ⭐" |
+| Soft Flash ⭐ | Starred, pinned first. Same energy without strobing: no inverts (just gentle color pops), brightness held in 0.22–0.78 and slew-limited, ≤3 hard swings per second, complementary color pops at matched brightness. Same limiter as redactedMosh "Soft Flash ⭐" |
 
 ### Add a preset (one file)
 1. Make `src/presets/my-look.ts`. Copy `color-peel.ts` for the simplest example, or call `makeGhost(...)` / `makeBreakoutLook(...)` with new settings.

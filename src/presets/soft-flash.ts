@@ -1,6 +1,6 @@
 /**
  * Soft Flash ⭐ — same energy, no strobing (approved from the flash study of Kevin's video).
- *  - Inverts only blend in partway (30–50%); a full invert is kept for the biggest hits, at most 1 every 2 s.
+ *  - No inverts (Kevin: the appeal is the colors and shapes). INVERTS stays as an off switch.
  *  - Luminance is held inside 0.22–0.78, so nothing hits pure black or white.
  *  - Brightness changes are slew-limited (≥3 frames) and hard swings are capped at 3 per second.
  *  - Leftover energy becomes a complementary hue pop at matched luminance.
@@ -38,9 +38,11 @@ void main() {
 }`;
 
 const FLOOR = 0.22, CEIL = 0.78;
+/** Off by default. Set true to bring back gentle 30–50% inverts (full one ≤1 per 2 s). */
+const INVERTS = false;
 
 export const softFlash: Preset = {
-  id: "soft-flash", name: "Soft Flash ⭐", blurb: "Same energy, no strobing: soft partial inverts, held brightness, color pops on the beat.", beatZoom: false,
+  id: "soft-flash", name: "Soft Flash ⭐", blurb: "Same energy, no strobing: held brightness and gentle color pops on the beat. No inverts.", beatZoom: false,
   create(gl) {
     const P = compile(gl, SOFT_FLASH);
     let out: Target, probe: Target | undefined;
@@ -70,12 +72,12 @@ export const softFlash: Preset = {
         while (swings.length && now - swings[0]! > 1) swings.shift();
         if (f.beat || f.burstFired) {
           const big = f.burstFired || (f.bass > 0.85 && f.hit > 0.9);
-          if (swings.length < 3) {
+          if (INVERTS && swings.length < 3) {
             swings.push(now);
             if (big && now - lastFull >= 2) { invTarget = 1; lastFull = now; st.full++; }
             else invTarget = 0.3 + 0.2 * Math.min(1, f.mayhem + f.bass * 0.5);
             st.swings++;
-          } else st.capped++;
+          } else if (INVERTS) st.capped++;
           pop = Math.min(1, pop + 0.5 + 0.3 * f.mayhem);
           hue = (hue + 150 + Math.random() * 60) % 360;
         }
