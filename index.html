@@ -40,7 +40,8 @@
         <button id="undo" class="ghost" title="Undo (⌘/Ctrl-Z)">↶</button><button id="redo" class="ghost" title="Redo (⇧⌘Z / Ctrl-Y)">↷</button>
         <div id="clock">0:00:00</div>
         <span id="sel-info" hidden></span>
-        <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part</span>
+        <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part · I / O marks</span>
+        <button id="export" title="Export MP4 (⌘/Ctrl-E)">Export</button>
         <span class="zoom"><button id="zoom-out" class="ghost" title="Zoom out (−)">−</button><button id="zoom-fit" class="ghost" title="Whole song">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (+)">+</button></span>
       </div>
       <div id="timeline"></div>
@@ -104,6 +105,18 @@
     </details>
   </aside>
 </div>
+<dialog id="export-dlg">
+  <h2>Export video</h2>
+  <label>Part<select id="exp-range"></select></label>
+  <label>Shape<select id="exp-aspect"><option value="w">16:9 wide</option><option value="v">9:16 vertical</option><option value="both">Both</option></select></label>
+  <label>Frame rate<select id="exp-fps"><option value="30">30 fps (smaller files)</option><option value="60">60 fps</option></select></label>
+  <label class="chk"><input type="checkbox" id="exp-wm"> Watermark (cat logo, bottom-left)</label>
+  <label class="chk"><input type="checkbox" id="exp-end"> Add ending (CHAPO + hearts, 3 s) <button id="exp-preview" class="ghost" type="button">Preview</button></label>
+  <canvas id="exp-end-canvas" width="320" height="180" hidden></canvas>
+  <div id="exp-progress" hidden><div class="track"><i id="exp-bar"></i></div></div>
+  <div id="exp-label" class="dim small"></div>
+  <div class="row"><button id="exp-cancel" class="ghost" type="button">Close</button><button id="exp-go" type="button">Export MP4</button></div>
+</dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

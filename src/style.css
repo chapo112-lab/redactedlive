@@ -108,3 +108,16 @@ select{font:inherit;color:var(--ink);background:#05060a;border:1px solid var(--l
 #sel-info{flex:1;font-size:12px;white-space:nowrap;overflow:hidden;display:flex;gap:8px;align-items:center}
 #sel-info button{padding:3px 8px;font-size:12px}
 button:disabled{opacity:.35;cursor:default}
+#export{background:#ff2e88;border-color:#ff2e88;color:#fff;font-weight:700}
+#export-dlg{background:#16181d;color:#e6e8ee;border:1px solid #262931;border-radius:14px;padding:20px 22px;width:460px;box-shadow:0 20px 60px #000a}
+#export-dlg::backdrop{background:#000a}
+#export-dlg h2{margin:0 0 14px;font-size:18px}
+#export-dlg label{display:grid;gap:4px;margin:10px 0;font-size:12px;color:#8a90a0}
+#export-dlg label.chk{display:flex;gap:8px;align-items:center;color:#e6e8ee;font-size:13px}
+#export-dlg select{font:inherit;color:#e6e8ee;background:#232b3d;border:1px solid #262931;border-radius:8px;padding:8px}
+#export-dlg canvas{width:320px;height:180px;border-radius:8px;margin:4px 0}
+#export-dlg .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+#exp-go{background:#ff2e88;border-color:#ff2e88;color:#fff;font-weight:700}
+#exp-preview{padding:3px 8px;font-size:12px}
+#exp-progress .track{height:8px;background:#262931;border-radius:4px;overflow:hidden;margin-top:10px}
+#exp-bar{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff2e88,#3fd8ff)}

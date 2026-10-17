@@ -78,3 +78,12 @@ More → Bloom → type 1–3 words. They become big letter shapes built from ti
 
 ## Speed check
 `python3 scripts/perf.py path/to/song.mp3` measures frame time (p95/avg), fps and scrub (seek) latency in headless Chrome and fails if anything regresses more than 10% vs `perf/baseline.json`. The on-screen HUD shows `fps · p95 ms per frame`.
+
+## Studio (v0.6)
+- **● REC (R)** records your moves (looks, pictures, bursts, freezes, static, mayhem) as a take on the song clock. Takes replay identically; **🎲 Re-roll** gives a new random variation.
+- **Timeline:** click/drag to scrub (instant). Moves snap to beats > hits > frames (hold Alt/Option to drag freely). ←/→ = 1 frame, Shift = 10 frames, Alt/Option = 1 beat. Wheel zooms, − Fit + buttons.
+- **Edit:** click a move to select it, drag or nudge it, Delete removes it. With a take loaded (not recording), clicking a look inserts it at the playhead. ⌘/Ctrl-Z undo, ⇧⌘Z / Ctrl-Y redo.
+- **WORK strip:** drag across the top strip to set a part; stretch its ends, drag to move, double-click clears. ⟲ Loop plays just that part. Export defaults to it.
+- **I / O** set in/out marks (Alt+I / Alt+O clear).
+- **Export (⌘/Ctrl-E):** offline, frame-exact MP4, 1080p, 30 fps (60 optional), 16:9, 9:16 or both. Watermark (cat logo, bottom-left) on by default; "Add ending" appends the CHAPO + hearts ending. Chrome required. On Linux Chrome has no AAC encoder, so audio is Opus there.
+- Tests: `python3 scripts/perf.py SONG`, `python3 scripts/smoke.py SONG`, `python3 scripts/export_test.py SONG`.

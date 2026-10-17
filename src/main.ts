@@ -8,6 +8,8 @@ import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl
 import { PRESETS, ICONS, STARRED, type FrameIn } from "./presets";
 import { Bloom, loadPacks, type Tone } from "./bloom";
 import { FrameTimer } from "./perf";
+import type { AudioFrame } from "./audio";
+import { exportMp4, canExport, preloadBrand, drawEnding, ENDING_SECONDS } from "./export";
 import { Timeline, timecode } from "./timeline";
 import { stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
 import { barBeat } from "./hits";
@@ -333,7 +335,7 @@ function readAudio() {
 { const lf = $<HTMLInputElement>("live-feel"); lf.checked = liveFeel; lf.onchange = () => (window as any).__feel(lf.checked ? "live" : "track"); }
 (window as any).__feel = (v?: "live" | "track") => { if (v) { liveFeel = v === "live"; localStorage.setItem("redactedlive.feel", v); } return liveFeel ? "live" : "track"; };
 let latest = audio.read(0), pendingBeat = false, pendingHi = false, kickPeak = 0, beatAt = -1, hiAt = -1;
-setInterval(() => { const f = readAudio(); latest = f; trackHi = false; const now = performance.now(); kickPeak = Math.max(kickPeak * 0.9, f.bassRaw); const sh = songHit(); if (sh ?? f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit || trackHi) { pendingHi = true; hiAt = now; } }, 8);
+setInterval(() => { if (offline) return; const f = readAudio(); latest = f; trackHi = false; const now = performance.now(); kickPeak = Math.max(kickPeak * 0.9, f.bassRaw); const sh = songHit(); if (sh ?? f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit || trackHi) { pendingHi = true; hiAt = now; } }, 8);
 
 // ---------- Look state ----------
 let frozen = false;
@@ -351,19 +353,22 @@ const stats = { frameP95: 0, frameAvg: 0, kickPeak: 0, fireworks: false, mid: 0,
 (window as any).__live = stats;
 let last = performance.now(), fpsT = last, fpsN = 0;
 const t0 = performance.now();
+/** Set during export: the frame is driven by song time, not the wall clock or live audio. */
+let offline: { t: number; dt: number; a: AudioFrame } | null = null, exporting = false;
 function frame(nowMs: number) {
   requestAnimationFrame(frame);
+  if (exporting) return;
   const tStart = performance.now();
   try { renderFrame(nowMs); } finally { perf.add(performance.now() - tStart); }
 }
 function renderFrame(nowMs: number) {
-  const dt = Math.min(0.1, (nowMs - last) / 1000); last = nowMs;
-  const songT = audio.el && analysis && !liveFeel ? audio.el.currentTime : -1;
+  const dt = offline ? offline.dt : Math.min(0.1, (nowMs - last) / 1000); if (!offline) last = nowMs;
+  const songT = offline ? offline.t : audio.el && analysis && !liveFeel ? audio.el.currentTime : -1;
   reseed(songT >= 0 ? Math.round(songT * 60) : stats.frames);
   studioFrame();
   fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = `${stats.fps} fps · ${perf.p95().toFixed(1)} ms`; stats.frameP95 = +perf.p95().toFixed(2); stats.frameAvg = +perf.avg().toFixed(2); }
   stats.frames++;
-  const a = { ...latest, beat: pendingBeat, hiHit: pendingHi }; pendingBeat = false; pendingHi = false;
+  const a = offline ? offline.a : { ...latest, beat: pendingBeat, hiHit: pendingHi }; if (!offline) { pendingBeat = false; pendingHi = false; }
   const preset = PRESETS[presetIdx]!;
   bassS = lerp(bassS, a.bass, 0.35); energyS = lerp(energyS, a.energy, 0.25);
   if (a.beat) {
@@ -550,6 +555,8 @@ addEventListener("keydown", (e) => {
   else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); nudge(k === "arrowright" ? 1 : -1, e.shiftKey, e.altKey); }
   else if (k === "." || k === ">") actions.next!(); else if (k === "," || k === "<") actions.prev!();
   else if (k === "r" && !e.metaKey && !e.ctrlKey) toggleRec();
+  else if (k === "i" || k === "o") { const m = k === "i" ? "in" : "out"; tl.marks[m] = e.altKey ? null : tl.snap(songNow(), true).t; saveWork(); tl.invalidate(); }
+  else if (k === "e" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openExport(); }
   else if (k === "home") seekTo(0); else if (k === "end") seekTo(songDur());
   else if (k === "=" || k === "+") tl.zoom(0.5); else if (k === "-" || k === "_") tl.zoom(2);
   else if (k === "s") actions.shuffle!(); else if (k === "c") actions.cycle!(); else if (k === "f") actions.full!();
@@ -761,6 +768,16 @@ function moveEvent(ev: Ev, t: number, _done: boolean) { if (!take) return; editT
 let lastApplied = -1;
 function studioFrame() {
   const el = audio.el;
+  if (offline) {
+    const t = offline.t;
+    if (take) {
+      applyLook(stateAt(take, t));
+      for (const e of take.events) if (e.type === "burst" && e.t > burstT && e.t <= t) { applying = true; actions.burst!(); applying = false; }
+    }
+    burstT = t;
+    if (songCycle()) { const p = cyclePic(t); if (p && p !== cur) cur = p; }
+    return;
+  }
   if (el && songMode()) {
     const t = el.currentTime;
     const ws = tl.work;
@@ -805,3 +822,98 @@ $("zoom-in").onclick = () => tl.zoom(0.5);
 $("zoom-out").onclick = () => tl.zoom(2);
 $("zoom-fit").onclick = () => tl.fit();
 (window as any).__studio = () => ({ take, takes: takes.length, recording: !!recording, work: tl.work, marks: tl.marks, anchor, seed: getSeed(), fps: exportFps });
+
+// =====================================================================
+// Export: offline, frame-exact MP4 (16:9 / 9:16), watermark, CHAPO ending
+// =====================================================================
+let wmOn = localStorage.getItem("redactedlive.watermark") !== "0";
+let endOn = localStorage.getItem("redactedlive.ending") === "1";
+let exportCancel = false;
+type Range = { a: number; b: number; label: string };
+function exportRanges(): Range[] {
+  const r: Range[] = [], f = (x: number) => timecode(x, exportFps);
+  if (tl.work) r.push({ a: tl.work.a, b: tl.work.b, label: `Work area  ${f(tl.work.a)} → ${f(tl.work.b)}` });
+  const { in: i, out: o } = tl.marks;
+  if (i !== null && o !== null && o > i) r.push({ a: i, b: o, label: `In → Out  ${f(i)} → ${f(o)}` });
+  r.push({ a: 0, b: songDur(), label: `Whole song  0:00:00 → ${f(songDur())}` });
+  return r;
+}
+function offlineAudio(prev: number, t: number): AudioFrame {
+  const an = analysis!, v = featAt(an.feat, t), h = an.hits;
+  const bands: Band[] = HIT_MODES.indexOf(hitMode) < 4 ? [hitMode as Band] : hitMode === "all" ? BANDS : ["kick"];
+  const beat = bands.some((b) => countIn(h[b], prev, t) > 0);
+  return { bassRaw: v.bass, mid: v.mid, hi: v.hi, energy: v.energy, bass: v.bass, hiHit: countIn(h.cymbal, prev, t) > 0, beat, flux: 0, bpm: Math.round(an.grid.bpm) };
+}
+let offPrev = 0;
+function renderOffline(t: number, dt: number) {
+  offline = { t, dt, a: offlineAudio(offPrev, t) };
+  try { renderFrame(t * 1000); } finally { offline = null; offPrev = t; }
+}
+/** Same starting point every export: fresh look instances + zeroed envelopes. */
+function resetEngine() {
+  const used = new Set<string>([PRESETS[presetIdx]!.id]);
+  if (take) { used.add(take.start.preset); for (const e of take.events) if (e.type === "preset") used.add(e.v); }
+  PRESETS.forEach((p, i) => { if (used.has(p.id)) { instances[i] = p.create(gl); instances[i]!.resize(W, H); } });
+  fw.reset();
+  hit = 0; burst = 0; burstFired = false; zoom = 1; bassS = 0; energyS = 0; hiS = 0; midS = 0; crackle = 0; buzz = 0; sBurst = 0; kickPeak = 0;
+  beatIndex = 0; beatLen = 0.5; lastBeatMs = -1e9;
+}
+function setVertical(v: boolean) { if (v === vertical) return; vertical = v; fitPhone(); _resize(); fw.resize(W, H); }
+async function runExport(range: Range, aspects: boolean[], fps: number) {
+  if (!analysis || !audio.el) return;
+  if (!canExport()) { alert("Export needs Chrome (WebCodecs)."); return; }
+  if (recording) stopRec();
+  audio.el.pause();
+  const keepV = vertical, keepFps = exportFps, prog = $("exp-progress"), bar = $<HTMLElement>("exp-bar"), lab = $("exp-label");
+  exportFps = fps; exportCancel = false; exporting = true; prog.hidden = false; $("exp-go").hidden = true;
+  const base = ($("song-name").textContent || "redactedlive").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-");
+  const results: string[] = [];
+  try {
+    for (const v of aspects) {
+      setVertical(v); resetEngine();
+      const warm = Math.max(0, range.a - 2); offPrev = warm - 1 / fps; burstT = offPrev;
+      for (let t = warm; t < range.a - 1e-6; t += 1 / fps) renderOffline(t, 1 / fps); // settle feedback looks
+      const res = await exportMp4({ W, H, fps, start: range.a, end: range.b, song: analysis.buffer, watermark: wmOn, ending: endOn,
+        render: renderOffline, glCanvas: canvas, cancelled: () => exportCancel,
+        onProgress: (p, l) => { bar.style.width = (p * 100).toFixed(1) + "%"; lab.textContent = `${v ? "9:16" : "16:9"} · ${l}`; } });
+      if (!res) { lab.textContent = "Cancelled"; break; }
+      const name = `${base}_${timecode(range.a, fps).replace(/:/g, "-")}_${v ? "9x16" : "16x9"}${endOn ? "_end" : ""}.mp4`;
+      const a = document.createElement("a"); a.href = URL.createObjectURL(res.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      results.push(`${name} (${(res.blob.size / 1e6).toFixed(1)} MB${res.audio === "opus" ? ", Opus audio" : ""})`);
+      (window as any).__lastExport = res.blob;
+    }
+    if (results.length) { lab.textContent = "Saved to Downloads: " + results.join(" · "); bar.style.width = "100%"; }
+  } catch (e) { lab.textContent = "Export failed: " + (e as Error).message; console.error(e); }
+  finally {
+    exporting = false; exportFps = fps; setVertical(keepV); lastApplied = -1; burstT = -1; last = performance.now();
+    $("exp-go").hidden = false; tl.invalidate(); void keepFps;
+  }
+}
+(window as any).__export = (o: { range?: number; aspects?: boolean[]; fps?: number; watermark?: boolean; ending?: boolean }) => {
+  if (o.watermark !== undefined) wmOn = o.watermark; if (o.ending !== undefined) endOn = o.ending;
+  return runExport(exportRanges()[o.range ?? 0]!, o.aspects ?? [false], o.fps ?? exportFps);
+};
+function openExport() {
+  if (!analysis) { status("Load a song (and let it finish analyzing) to export."); return; }
+  const dlg = $<HTMLDialogElement>("export-dlg"), sel = $<HTMLSelectElement>("exp-range");
+  sel.innerHTML = exportRanges().map((r, i) => `<option value="${i}">${r.label}</option>`).join("");
+  $<HTMLInputElement>("exp-wm").checked = wmOn; $<HTMLInputElement>("exp-end").checked = endOn;
+  $<HTMLSelectElement>("exp-fps").value = String(exportFps);
+  $<HTMLSelectElement>("exp-aspect").value = vertical ? "v" : "w";
+  $("exp-progress").hidden = true; $("exp-label").textContent = canExport() ? "" : "Export needs Chrome.";
+  dlg.showModal(); void preloadBrand();
+}
+$("export").onclick = openExport;
+$<HTMLInputElement>("exp-wm").onchange = (e) => { wmOn = (e.target as HTMLInputElement).checked; localStorage.setItem("redactedlive.watermark", wmOn ? "1" : "0"); };
+$<HTMLInputElement>("exp-end").onchange = (e) => { endOn = (e.target as HTMLInputElement).checked; localStorage.setItem("redactedlive.ending", endOn ? "1" : "0"); };
+$<HTMLSelectElement>("exp-fps").onchange = (e) => { exportFps = +(e.target as HTMLSelectElement).value; localStorage.setItem("redactedlive.fps", String(exportFps)); tl.invalidate(); };
+$("exp-go").onclick = () => {
+  const r = exportRanges()[+$<HTMLSelectElement>("exp-range").value]!, a = $<HTMLSelectElement>("exp-aspect").value;
+  void runExport(r, a === "both" ? [false, true] : [a === "v"], exportFps);
+};
+$("exp-cancel").onclick = () => { if (exporting) exportCancel = true; else $<HTMLDialogElement>("export-dlg").close(); };
+$("exp-preview").onclick = async () => {
+  await preloadBrand(); const c = $<HTMLCanvasElement>("exp-end-canvas"), x = c.getContext("2d")!; c.hidden = false;
+  const t0 = performance.now(); const step = () => { const t = (performance.now() - t0) / 1000; drawEnding(x, c.width, c.height, Math.min(t, ENDING_SECONDS - 0.01)); if (t < ENDING_SECONDS) requestAnimationFrame(step); }; step();
+};
