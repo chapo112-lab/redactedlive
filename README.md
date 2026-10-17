@@ -13,6 +13,12 @@ cd "/Users/chapo/Desktop/Claude Projects/redactedlive" && git pull && bun instal
 ```
 Opens http://localhost:4703.
 
+## Live → Mosh template
+Record a take, then hit **Export Template** (toolbar or Export dialog). You get a small
+`.rmtemplate.json` with every cut as a numbered slot (start/end in seconds and bar.beat),
+plus looks and effects with their times. In redactedMosh: Timeline › More › **Import Live
+template**, then fill the slots. Format: [docs/live-template.md](docs/live-template.md).
+
 ## Use
 Drag pictures onto the stage, then hit 🎤 Mic / line-in (or drop a song file).
 Keys: Space = burst · Shift+1–9 / P = preset · L = load song · K = play/pause · X = freeze · V = live cam · · ←/→ = prev/next · S = shuffle · C = beat cycle on/off · F = fullscreen · Z = static burst on/off · M = mic · 1–9 = jump to picture · ↑/↓ = Calm↔Mayhem.

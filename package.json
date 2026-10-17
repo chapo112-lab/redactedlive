@@ -1,11 +1,12 @@
 {
   "name": "redactedlive",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "dev": "lsof -ti:4703 | xargs kill -9 2>/dev/null || true; echo; echo \"  ==> Open http://localhost:4703\"; echo; vite --port 4703 --strictPort --host localhost --open",
     "build": "tsc --noEmit && vite build",
+    "test": "bun test tests",
     "preview": "vite preview --port 4703 --strictPort --host localhost"
   },
   "devDependencies": {

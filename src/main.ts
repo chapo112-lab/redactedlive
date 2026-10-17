@@ -9,8 +9,9 @@ import { PRESETS, ICONS, STARRED, type FrameIn } from "./presets";
 import { Bloom, loadPacks, type Tone } from "./bloom";
 import { FrameTimer } from "./perf";
 import type { AudioFrame } from "./audio";
-import { exportMp4, canExport, preloadBrand, drawEnding, ENDING_SECONDS } from "./export";
+import { exportMp4, canExport, preloadBrand, previewEnding } from "./export";
 import { Timeline, timecode } from "./timeline";
+import { buildTemplate, templateFileName } from "./template";
 import { stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
 import { barBeat } from "./hits";
 import { getSeed, setSeed, reroll } from "./rng";
@@ -103,7 +104,7 @@ resize();
 fw.resize(W, H);
 
 // ---------- Pictures (preloaded onto the GPU), hold 1–2 ----------
-type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string };
+type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string; name?: string };
 const pics: Pic[] = [];
 let cur: Pic | null = null;
 let held: Pic[] = [];
@@ -135,7 +136,7 @@ const isImage = (f: File) => f.type.startsWith("image/") || IMAGE_EXT.test(f.nam
 async function addFiles(files: FileList | File[]) {
   const list = [...files];
   const imgs = list.filter(isImage), songs = list.filter((f) => isAudio(f) && !isImage(f));
-  for (const f of imgs) { try { pics.push(await makePic(f, URL.createObjectURL(f))); } catch { /* unreadable image */ } }
+  for (const f of imgs) { try { const p = await makePic(f, URL.createObjectURL(f)); p.name = f.name; pics.push(p); } catch { /* unreadable image */ } }
   if (!cur && pics.length) cur = pics[0]!;
   if (songs[0]) await startFile(songs[0]);
   refreshSprites();
@@ -914,6 +915,32 @@ $("exp-go").onclick = () => {
 };
 $("exp-cancel").onclick = () => { if (exporting) exportCancel = true; else $<HTMLDialogElement>("export-dlg").close(); };
 $("exp-preview").onclick = async () => {
-  await preloadBrand(); const c = $<HTMLCanvasElement>("exp-end-canvas"), x = c.getContext("2d")!; c.hidden = false;
-  const t0 = performance.now(); const step = () => { const t = (performance.now() - t0) / 1000; drawEnding(x, c.width, c.height, Math.min(t, ENDING_SECONDS - 0.01)); if (t < ENDING_SECONDS) requestAnimationFrame(step); }; step();
+  const c = $<HTMLCanvasElement>("exp-end-canvas"); c.hidden = false; await previewEnding(c.getContext("2d")!, c.width, c.height);
 };
+
+// =====================================================================
+// Export Template: the take's cuts/looks as a small JSON for redactedMosh
+// =====================================================================
+function currentTemplate() {
+  if (!analysis || !take) return null;
+  const a = analysis;
+  return buildTemplate({
+    take, songName: songKey, grid: a.grid, fps: exportFps, appVersion: __APP_VERSION__,
+    presetName: (id) => PRESETS.find((p) => p.id === id)?.name ?? id,
+    picNames: pics.map((p, i) => p.name ?? p.def?.split("/").pop() ?? `picture-${i + 1}`),
+    ctx: { duration: songDur(), picCount: pics.length, swapEvery,
+      beats: (m) => (HIT_MODES.indexOf(m as HitMode) >= 0 && HIT_MODES.indexOf(m as HitMode) < 4 ? a.hits[m as Band] : a.hits.kick) },
+  });
+}
+(window as any).__template = currentTemplate;
+function exportTemplate() {
+  if (!analysis) { status("Load a song (and let it finish analyzing) first."); return; }
+  if (!take) { status("Record a take first (press R), then Export Template."); return; }
+  const tpl = currentTemplate()!;
+  const blob = new Blob([JSON.stringify(tpl, null, 1)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = templateFileName(songKey, take.name);
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  status(`Template saved: ${tpl.slots.length} slots, ${tpl.looks.length} looks → open redactedMosh › Timeline › More › Import Live template`);
+}
+$("export-tpl").onclick = exportTemplate;
+$("exp-tpl").onclick = exportTemplate;
