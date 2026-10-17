@@ -54,3 +54,11 @@ Built-in packs (in `public/sprites/`, about 1.5 MB): 40 CHAPO/EMO/ASCII images i
 ## How it works
 - `src/audio.ts`: Web Audio analyser on its own ~125 Hz clock. Bass = 20–150 Hz level, energy = RMS (both auto-levelled), beat = low-band spectral flux above mean + 1.4σ with a 260 ms gap. BPM from median beat gap.
 - `src/main.ts`: picture → cover pass → Color Peel plate → Ghost composite (with previous-frame history) → screen. Beats drive the hit envelope, zoom punch and picture cycling. Bass drives ghost intensity and spread, and energy drives static and drift.
+
+## Bloom (🌸 tile, `?mode=bloom`; `?mode=fireworks` still works)
+Pictures gently bloom toward you on the beat: they ease in, glow softly, hold, then fade. There are no sparks or flashes.
+- Placement moves through corner, lower, medium, half, full, pairs and trios, with bigger shots on phrases. Every appearance starts on a beat.
+- A/B trade sections now and then: two images swap sides on each beat. More → "↔ A/B trade" turns this on all the time.
+- Packs (More → Bloom): All / Katakana / White / Black / CHAPO + ASCII / My pictures. All favors detailed katakana and ASCII art.
+- Background: Dark / Mid gray / Light.
+- 10 default pictures load into the strip. Remove any with ✕ and the app remembers. "Restore defaults" brings them back.

@@ -2,7 +2,7 @@ import { COVER, STATIC } from "./shaders";
 import { AudioEngine } from "./audio";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
 import { PRESETS, ICONS, type FrameIn } from "./presets";
-import { Fireworks, loadPacks } from "./fireworks";
+import { Bloom, loadPacks, type Tone } from "./bloom";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("gl");
@@ -32,16 +32,29 @@ function resize() {
   for (const i of instances) i.resize(W, H);
 }
 // ---------- Fireworks mode ----------
-const fw = new Fireworks();
-let fwOn = new URLSearchParams(location.search).get("mode") === "fireworks";
+const fw = new Bloom();
+const modeQ = new URLSearchParams(location.search).get("mode");
+let fwOn = modeQ === "bloom" || modeQ === "fireworks"; // "fireworks" kept as an alias
 let fwTex: WebGLTexture | null = null;
 let packs: Record<string, HTMLImageElement[]> = {};
 let spriteSource = "all";
 function userSprites() { return pics.map((p) => { const im = new Image(); im.src = p.url; return im; }).filter((im) => im.src); }
 function refreshSprites() {
-  const all = Object.values(packs).flat();
-  fw.sprites = spriteSource === "mine" ? userSprites() : spriteSource === "all" ? [...all, ...userSprites()] : (packs[spriteSource] ?? all);
-  if (!fw.sprites.length) fw.sprites = all;
+  const P = (k: string) => packs[k] ?? [];
+  const isAscii = (im: HTMLImageElement) => /ascii_/.test(im.src);
+  let list: HTMLImageElement[] = [], w: number[] = [];
+  const add = (l: HTMLImageElement[], wt: number | ((im: HTMLImageElement) => number)) => { for (const im of l) { list.push(im); w.push(typeof wt === "number" ? wt : wt(im)); } };
+  if (spriteSource === "all") {
+    // Favor high-detail art (katakana / ASCII): it shows effects best.
+    add(P("katakana"), 4); add(P("chapo"), (im) => (isAscii(im) ? 3 : 1));
+    add(P("silhouette-white"), 0.6); add(P("silhouette-black"), 0.4); add(userSprites(), 2);
+  } else if (spriteSource === "katakana") add(P("katakana"), 1);
+  else if (spriteSource === "white") add(P("silhouette-white"), 1);
+  else if (spriteSource === "black") add(P("silhouette-black"), 1);
+  else if (spriteSource === "chapo") add(P("chapo"), 1);
+  else if (spriteSource === "mine") add(userSprites(), 1);
+  if (!list.length) { add(P("katakana"), 1); add(P("chapo"), 1); }
+  fw.sprites = list; fw.weights = w;
 }
 void loadPacks().then((p) => { packs = p; refreshSprites(); (window as any).__packs = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v.length])); });
 (window as any).__fw = fw.stats;
@@ -51,7 +64,7 @@ resize();
 fw.resize(W, H);
 
 // ---------- Pictures (preloaded onto the GPU), hold 1–2 ----------
-type Pic = { t: WebGLTexture; w: number; h: number; url: string };
+type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string };
 const pics: Pic[] = [];
 let cur: Pic | null = null;
 let held: Pic[] = [];
@@ -114,12 +127,33 @@ function holdClick(p: Pic, add: boolean) {
 }
 function removePic(p: Pic) {
   const i = pics.indexOf(p); if (i < 0) return;
+  if (p.def) { removedDefaults.add(p.def); saveRemoved(); }
   pics.splice(i, 1); held = held.filter((x) => x !== p);
   if (cur === p) cur = pics[Math.min(i, pics.length - 1)] ?? null;
   gl.deleteTexture(p.t);
   refreshSprites();
   renderThumbs();
 }
+// ---------- Default pictures (10, high detail) ----------
+const DEFAULTS = [
+  "katakana/kata_kevin_original.webp", "katakana/kata_00_angry.webp", "katakana/kata_01_awe.webp", "katakana/kata_02_crying.webp",
+  "katakana/kata_05_elation.webp", "chapo/ascii_diogenes_neon_tube_1x1.webp", "chapo/ascii_katakana_rainbow_1x1.webp",
+  "chapo/ascii_say_chapo_bubble_1x1.webp", "silhouette-white/emo_awe.webp", "silhouette-black/emo_defiant_shades.webp",
+];
+const RM_KEY = "redactedlive.removedDefaults";
+const removedDefaults = new Set<string>((() => { try { return JSON.parse(localStorage.getItem(RM_KEY) || "[]"); } catch { return []; } })());
+const saveRemoved = () => { localStorage.setItem(RM_KEY, JSON.stringify([...removedDefaults])); updateRestore(); };
+function updateRestore() { const l = document.getElementById("restore-defaults"); if (l) l.style.display = removedDefaults.size ? "" : "none"; }
+async function loadDefaults() {
+  for (const d of DEFAULTS) {
+    if (removedDefaults.has(d) || pics.some((p) => p.def === d)) continue;
+    try { const blob = await (await fetch("/sprites/" + d)).blob(); const p = await makePic(blob, "/sprites/" + d); p.def = d; pics.push(p); } catch { /* missing file */ }
+  }
+  if (!cur && pics.length) cur = pics[0]!;
+  refreshSprites(); renderThumbs(); updateRestore();
+}
+function restoreDefaults() { removedDefaults.clear(); saveRemoved(); void loadDefaults(); }
+(window as any).__restoreDefaults = restoreDefaults;
 function clearPics() { for (const p of [...pics]) removePic(p); held = []; cur = null; renderThumbs(); }
 function step(d: number) {
   const list = pool(); if (!list.length) return;
@@ -188,7 +222,7 @@ setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; 
 let frozen = false;
 let mayhem = 0.45, beatCycle = true, beatsSinceSwap = 0, beatIndex = 0;
 let staticAmt = 0.5, staticOn = false, crackle = 0, buzz = 0, sBurst = 0, hiS = 0;
-let midS = 0;
+let midS = 0, beatLen = 0.5, lastBeatMs = 0;
 let hit = 0, burst = 0, burstFired = false, bassS = 0, energyS = 0, zoom = 1;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const swapEvery = (m: number) => (m < 0.2 ? 8 : m < 0.5 ? 4 : m < 0.8 ? 2 : 1);
@@ -208,6 +242,7 @@ function frame(nowMs: number) {
   bassS = lerp(bassS, a.bass, 0.35); energyS = lerp(energyS, a.energy, 0.25);
   if (a.beat) {
     hit = 1; beatIndex++;
+    { const g = (nowMs - lastBeatMs) / 1000; if (g > 0.25 && g < 1.5) beatLen = beatLen * 0.7 + g * 0.3; lastBeatMs = nowMs; }
     if (preset.beatZoom) zoom = 1 + 0.015 + 0.04 * mayhem;
     stats.beats++; $("beatdot").classList.add("on"); setTimeout(() => $("beatdot").classList.remove("on"), 80);
     if (beatCycle && !camOn && !fwOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
@@ -228,12 +263,9 @@ function frame(nowMs: number) {
   // Source: live cam or the current picture.
   let srcTex: WebGLTexture, sw: number, sh: number;
   if (fwOn && !frozen) {
-    // Kick = a beat with real low end; hat/snare = a high hit that isn't riding on a kick.
-    const kick = a.beat && kickPeak > 0.3;
-    const pop = (a.hiHit && Math.abs(hiAt - beatAt) > 130) || (a.beat && !kick);
-    fw.update(dt, { beat: kick, hiHit: pop, mid: midS, energy: energyS, mayhem, burst: burstFired });
-    const bgPic = held.length ? cur : null;
-    fw.draw(bgPic ? (document.querySelector(`#thumbs .thumb.held img`) as HTMLImageElement | null) : null);
+    if (a.beat) fw.beatTime = beatAt; // detector time, so lag is measured from the real beat
+    fw.update(dt, { beat: a.beat, beatLen, mayhem, burst: burstFired });
+    fw.draw();
     fwTex ??= tex(gl);
     gl.bindTexture(gl.TEXTURE_2D, fwTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, fw.canvas);
@@ -278,9 +310,9 @@ function renderBoard() {
   const board = $("board"); board.innerHTML = "";
   const fwTile = document.createElement("div");
   fwTile.className = "tile template" + (fwOn ? " on" : ""); fwTile.id = "tpl-fireworks";
-  fwTile.title = "Pictures burst like fireworks on the music (with Electric Edge)";
+  fwTile.title = "Pictures bloom toward you, place to place on the beat (with Electric Edge)";
   fwTile.style.setProperty("--a", "#1a0b3a"); fwTile.style.setProperty("--b", "#ff2bd6");
-  fwTile.innerHTML = `<div class="art"><span>🎆</span></div><div class="name">Fireworks${fwOn ? " · on" : ""}<small>template</small></div>`;
+  fwTile.innerHTML = `<div class="art"><span>🌸</span></div><div class="name">Bloom${fwOn ? " · on" : ""}<small>template</small></div>`;
   fwTile.addEventListener("click", () => setFireworks(!fwOn));
   board.appendChild(fwTile);
   // Kept ones first, then the rest in list order.
@@ -309,7 +341,7 @@ function setFireworks(on: boolean) {
   fwOn = on;
   if (on) { setPreset(PRESETS.findIndex((p) => p.id === "electric-edge")); refreshSprites(); }
   $("drop-hint").style.display = pics.length || camOn || fwOn ? "none" : "";
-  const u = new URL(location.href); on ? u.searchParams.set("mode", "fireworks") : u.searchParams.delete("mode"); history.replaceState(null, "", u);
+  const u = new URL(location.href); on ? u.searchParams.set("mode", "bloom") : u.searchParams.delete("mode"); history.replaceState(null, "", u);
   renderBoard();
 }
 (window as any).__setFireworks = setFireworks;
@@ -345,13 +377,20 @@ songInput.onchange = () => { const f = songInput.files?.[0]; if (f) void startFi
 const imgInput = $<HTMLInputElement>("imgfile");
 $("add-pics").onclick = () => imgInput.click();
 $("clear-pics").onclick = clearPics;
+$("restore-defaults").addEventListener("click", (e) => { e.preventDefault(); restoreDefaults(); });
+void loadDefaults();
 const toggleFreeze = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); $("frozen").hidden = !frozen; };
 $("freeze").onclick = toggleFreeze;
 imgInput.onchange = () => { if (imgInput.files) void addFiles(imgInput.files); imgInput.value = ""; };
 const sm = $<HTMLInputElement>("sizemix");
 sm.oninput = () => { fw.sizeMix = +sm.value / 100; };
 $("fw-alt").onclick = () => { fw.alternate = !fw.alternate; $("fw-alt").classList.toggle("on", fw.alternate); };
-$<HTMLSelectElement>("fw-src").onchange = (e) => { spriteSource = (e.target as HTMLSelectElement).value; refreshSprites(); };
+$<HTMLSelectElement>("fw-src").onchange = (e) => {
+  spriteSource = (e.target as HTMLSelectElement).value; refreshSprites();
+  if (spriteSource === "black" && fw.tone === "dark") { fw.tone = "mid"; $<HTMLSelectElement>("fw-tone").value = "mid"; } // so black reads
+};
+$<HTMLSelectElement>("fw-tone").onchange = (e) => { fw.tone = (e.target as HTMLSelectElement).value as Tone; };
+(window as any).__bloomSet = (src: string, tone: Tone) => { spriteSource = src; fw.tone = tone; refreshSprites(); };
 const st = $<HTMLInputElement>("static");
 st.oninput = () => { staticAmt = +st.value / 100; $("static-val").textContent = st.value; };
 const mh = $<HTMLInputElement>("mayhem");
