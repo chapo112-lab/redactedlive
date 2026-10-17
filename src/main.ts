@@ -1047,7 +1047,7 @@ async function loadLyricCards(tk: Take) {
   }
   await rescueCardPictures();
   miss = (tk.lyrics ?? []).filter((l) => !lyricTex.has(cardKey(l.card))).length;
-  if (miss) status(`${miss} lyric card picture(s) missing — click 📥 Import Template and pick the preset .zip.`);
+  if (miss) status(`${miss} lyric card picture(s) missing — choose 🎁 Presets (next to Load song) and pick this song.`);
   else if (!tk.align && tk.lyrics?.length) status("This lyric take is from an older preset — re-import the new preset .zip for corrected timing + Auto-align.");
 }
 /** Unpack zips, keep everything else. */
@@ -1123,8 +1123,19 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
   selectTake(takes.length - 1); renderTakes(); showLyricLock(); tl.invalidate();
   const nl = tk.lyrics?.length ?? 0, open = tpl.slots.length - nl;
   status(`Imported "${tk.name}": ${nl} locked lyric cards${v916 ? ` (+${v916} vertical)` : ""}, ${open} open slots, ${tpl.looks.length} looks.` + (missing.length ? ` ${missing.length} card picture(s) not picked — they show as black.` : "") + (warn.length ? " (song mismatch accepted)" : "") + alMsg);
-  if (missing.length && nl) askForCards(tk, missing);
   (window as any).__lastImport = { lyrics: nl, cards: found, cards916: v916, missing, warnings: warn };
+  if (missing.length && nl) {
+    await presetsReady;
+    const pr = presetList.find((p) => p.name.toLowerCase() === tpl.song.name.toLowerCase());
+    if (pr) {
+      status(`Fetching the ${missing.length} missing cards from the "${pr.name}" preset…`);
+      const fails: string[] = [], got: File[] = [];
+      await Promise.all(pr.cards.map(async (u) => { try { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} for ${decodeURIComponent(u.split("/").pop()!)}`); got.push(new File([await r.blob()], decodeURIComponent(u.split("/").pop()!), { type: "image/png" })); } catch (e) { fails.push((e as Error).message); } }));
+      if (fails.length) toast(`Preset "${pr.name}": ${fails.length} card files failed to download (${fails[0]}).`);
+      if (got.length) { cardsFor = tk; await addCards(got); cardsFor = null; return; }
+    }
+    askForCards(tk, missing);
+  }
 }
 /** File names (lower-case, any folder) of the current take's lyric cards, 16:9 and 9:16. */
 function lyricCardNames(): Set<string> { const s = new Set<string>(); for (const l of take?.lyrics ?? []) { s.add(cardKey(l.card)); s.add(card916(l.card)); } return s; }
@@ -1141,6 +1152,8 @@ async function rescueCardPictures() {
 /** Cards missing after import: offer a folder picker right away (needs a click, so it's a dialog button). */
 let cardsFor: Take | null = null;
 function askForCards(tk: Take, missing: string[]) {
+  // Never pop up by itself on page load — only right after the user picked/dropped something.
+  if (!(navigator as any).userActivation?.hasBeenActive) { status(`${missing.length} lyric card picture(s) missing — choose 🎁 Presets (next to Load song) and pick this song.`); return; }
   cardsFor = tk;
   const n = tk.lyrics?.length ?? 0;
   $("cards-title").textContent = missing.length === n ? "Now pick the cards folder" : `${missing.length} cards still missing`;
@@ -1195,7 +1208,7 @@ interface PresetInfo { id: string; name: string; source: string; template: strin
 let presetList: PresetInfo[] = [];
 async function loadPresetList() {
   for (const u of ["/__presets", "/presets/index.json"]) {
-    try { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) continue; const j = await r.json(); if (Array.isArray(j)) { presetList = j; break; } } catch { /* next */ }
+    try { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) continue; const j = await r.json(); if (Array.isArray(j) && j.length) { presetList = j; break; } } catch { /* next */ }
   }
   const sel = $<HTMLSelectElement>("preset-sel");
   sel.innerHTML = `<option value="">🎁 Presets…</option>` + presetList.map((p, i) => `<option value="${i}">${p.name}${p.source === "bundled" ? "" : " (folder)"}</option>`).join("") + `<option value="refresh">↻ Refresh list</option>`;
@@ -1204,9 +1217,12 @@ async function loadPreset(p: PresetInfo) {
   toast(`Loading preset "${p.name}"…`, true); status(`Loading preset "${p.name}"…`);
   const get = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} for ${decodeURIComponent(u.split("/").pop()!)}`); return new File([await r.blob()], decodeURIComponent(u.split("/").pop()!), { type: r.headers.get("content-type") || "" }); };
   const files: File[] = [await get(p.template)];
-  const cards = await Promise.all(p.cards.map((u) => get(u).catch(() => null)));
+  const fails: string[] = [];
+  const cards = await Promise.all(p.cards.map((u) => get(u).catch((e) => { fails.push((e as Error).message); return null; })));
   for (const c of cards) if (c) files.push(c);
+  (window as any).__presetFetch = { ok: files.length - 1, failed: fails.length };
   await importTemplateFiles(files);
+  if (fails.length) { const m = `Preset "${p.name}": ${fails.length} of ${p.cards.length} card files failed to download (${fails[0]}). Stop the old server (Ctrl+C), run the update command again, then Cmd+Shift+R.`; toast(m); status(m); }
 }
 const presetSel = $<HTMLSelectElement>("preset-sel");
 presetSel.onchange = () => {
@@ -1215,7 +1231,8 @@ presetSel.onchange = () => {
   const p = presetList[+v]; if (v === "" || !p) return;
   loadPreset(p).catch((e) => { const m = `Couldn't load preset "${p.name}": ${(e as Error)?.message || e}`; status(m); toast(m); });
 };
-void loadPresetList();
+let presetsReady: Promise<void> = loadPresetList();
+{ const v = document.createElement("div"); v.id = "app-version"; v.textContent = "v" + __APP_VERSION__; v.title = "redactedLive version running in this tab"; document.body.appendChild(v); }
 (window as any).__loadPreset = (name: string) => { const p = presetList.find((x) => x.name === name); return p ? loadPreset(p) : Promise.reject(new Error("no preset " + name)); };
 (window as any).__importTemplate = (f: File[]) => importTemplateFiles(f);
 // ---- Lock / unlock + editing lyric cards ----

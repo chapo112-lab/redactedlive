@@ -18,6 +18,8 @@ try:
             ctx = b.new_context(viewport={"width": 1600, "height": 1000}); pg = ctx.new_page(); errs = []; alerts = []
             pg.on("pageerror", lambda e: errs.append(str(e)))
             pg.on("dialog", lambda d: (alerts.append(d.message), d.accept()))
+            if flow != "zip":  # no matching preset, so the manual cards dialog path is exercised
+                pg.route("**/__presets", lambda r: r.fulfill(status=200, content_type="application/json", body="[]")); pg.route("**/presets/index.json", lambda r: r.fulfill(status=200, content_type="application/json", body="[]"))
             pg.goto("http://localhost:4719/"); pg.wait_for_timeout(800); pg.evaluate("localStorage.clear(); indexedDB.deleteDatabase('redactedlive-cards')"); pg.reload(); pg.wait_for_timeout(1500)
             pg.set_input_files("#audiofile", song)
             pg.wait_for_function("!document.querySelector('#hits-on').classList.contains('busy') && window.__studio", timeout=120000)
