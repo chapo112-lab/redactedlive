@@ -8,6 +8,13 @@ import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl
 import { PRESETS, ICONS, STARRED, type FrameIn } from "./presets";
 import { Bloom, loadPacks, type Tone } from "./bloom";
 import { FrameTimer } from "./perf";
+import { Timeline, timecode } from "./timeline";
+import { stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
+import { barBeat } from "./hits";
+import { getSeed, setSeed, reroll } from "./rng";
+/** Studio hook: user moves get recorded (or edit the take at the playhead). Bound later. */
+let rec: (type: EvType, v: any) => void = () => {};
+let applying = false;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("gl");
@@ -154,6 +161,7 @@ function holdClick(p: Pic, add: boolean) {
   else held = [p];                                                                         // hold just this one
   cur = held[0] ?? p;
   renderThumbs();
+  rec("hold", held.map((x) => pics.indexOf(x)));
 }
 function removePic(p: Pic) {
   const i = pics.indexOf(p); if (i < 0) return;
@@ -278,7 +286,7 @@ function showHits() {
   hitsBtn.classList.toggle("busy", analyzing >= 0);
   hitsBtn.title = hitMap ? `Found ${BANDS.map((b) => `${hitMap![b].length} ${b}`).join(", ")}. Click to change.` : "Load a song to separate kick / snare / cymbal / guitar";
 }
-hitsBtn.onclick = () => { hitMode = HIT_MODES[(HIT_MODES.indexOf(hitMode) + 1) % HIT_MODES.length]!; localStorage.setItem("redactedlive.hits", hitMode); showHits(); };
+hitsBtn.onclick = () => { hitMode = HIT_MODES[(HIT_MODES.indexOf(hitMode) + 1) % HIT_MODES.length]!; localStorage.setItem("redactedlive.hits", hitMode); showHits(); rec("hits", hitMode); };
 showHits();
 async function analyze(f: File) {
   hitMap = null; cursors = null; analysis = null; analyzing = 0; showHits();
@@ -352,6 +360,7 @@ function renderFrame(nowMs: number) {
   const dt = Math.min(0.1, (nowMs - last) / 1000); last = nowMs;
   const songT = audio.el && analysis && !liveFeel ? audio.el.currentTime : -1;
   reseed(songT >= 0 ? Math.round(songT * 60) : stats.frames);
+  studioFrame();
   fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = `${stats.fps} fps · ${perf.p95().toFixed(1)} ms`; stats.frameP95 = +perf.p95().toFixed(2); stats.frameAvg = +perf.avg().toFixed(2); }
   stats.frames++;
   const a = { ...latest, beat: pendingBeat, hiHit: pendingHi }; pendingBeat = false; pendingHi = false;
@@ -359,10 +368,11 @@ function renderFrame(nowMs: number) {
   bassS = lerp(bassS, a.bass, 0.35); energyS = lerp(energyS, a.energy, 0.25);
   if (a.beat) {
     hit = 1; beatIndex++;
+    if (songCycle()) stats.swaps++;
     { const g = (nowMs - lastBeatMs) / 1000; if (g > 0.25 && g < 1.5) beatLen = beatLen * 0.7 + g * 0.3; lastBeatMs = nowMs; }
     if (preset.beatZoom) zoom = 1 + 0.015 + 0.04 * mayhem;
     stats.beats++; $("beatdot").classList.add("on"); setTimeout(() => $("beatdot").classList.remove("on"), 80);
-    if (beatCycle && !camOn && !fwOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
+    if (!songCycle() && beatCycle && !camOn && !fwOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
   }
   hiS = lerp(hiS, a.hi, 0.3);
   midS = lerp(midS, a.mid, 1 - Math.exp(-dt / 0.25)); // sustained: ~¼ s
@@ -461,6 +471,7 @@ function renderBoard() {
 }
 $("show-hidden").addEventListener("click", (e) => { e.preventDefault(); showHidden = !showHidden; renderBoard(); });
 function setFireworks(on: boolean) {
+  if (fwOn !== on) rec("bloom", on);
   fwOn = on;
   if (on) { setPreset(PRESETS.findIndex((p) => p.id === "electric-edge")); refreshSprites(); }
   $("drop-hint").style.display = pics.length || camOn || fwOn ? "none" : "";
@@ -469,7 +480,9 @@ function setFireworks(on: boolean) {
 }
 (window as any).__setFireworks = setFireworks;
 function setPreset(i: number) {
+  const before = presetIdx;
   presetIdx = ((i % PRESETS.length) + PRESETS.length) % PRESETS.length;
+  if (before !== presetIdx) rec("preset", PRESETS[presetIdx]!.id);
   $("brand-preset").textContent = PRESETS[presetIdx]!.name;
   const u = new URL(location.href); u.searchParams.set("preset", PRESETS[presetIdx]!.id); history.replaceState(null, "", u);
   renderBoard();
@@ -481,12 +494,12 @@ setPreset(presetIdx);
 // ---------- Controls ----------
 const flash = (id: string) => { const b = $(id); b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 120); };
 const actions: Record<string, () => void> = {
-  prev: () => { step(-1); flash("pad-prev"); },
-  next: () => { step(1); flash("pad-next"); },
-  shuffle: () => { const l = pool(); if (l.length > 1) { let p = cur; while (p === cur) p = l[Math.floor(rand() * l.length)]!; cur = p; renderThumbs(); } flash("pad-shuffle"); },
-  burst: () => { burst = 1; burstFired = true; if (PRESETS[presetIdx]!.beatZoom) zoom = 1.06; flash("pad-burst"); },
-  cycle: () => { beatCycle = !beatCycle; $("pad-cycle").classList.toggle("on", beatCycle); },
-  static: () => { staticOn = !staticOn; $("pad-static").classList.toggle("on", staticOn); },
+  prev: () => { step(-1); flash("pad-prev"); recPic(); },
+  next: () => { step(1); flash("pad-next"); recPic(); },
+  shuffle: () => { const l = pool(); if (l.length > 1) { let p = cur; while (p === cur) p = l[Math.floor(rand() * l.length)]!; cur = p; renderThumbs(); recPic(); } flash("pad-shuffle"); },
+  burst: () => { rec("burst", 1); burst = 1; burstFired = true; if (PRESETS[presetIdx]!.beatZoom) zoom = 1.06; flash("pad-burst"); },
+  cycle: () => { beatCycle = !beatCycle; $("pad-cycle").classList.toggle("on", beatCycle); rec("cycle", beatCycle); },
+  static: () => { staticOn = !staticOn; $("pad-static").classList.toggle("on", staticOn); rec("static", staticOn); },
   cam: () => void toggleCam(),
   full: () => { const s = $("stage"); document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen(); },
 };
@@ -502,7 +515,8 @@ $("add-pics").onclick = () => imgInput.click();
 $("clear-pics").onclick = clearPics;
 $("restore-defaults").addEventListener("click", (e) => { e.preventDefault(); restoreDefaults(); });
 void loadDefaults();
-const toggleFreeze = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); $("frozen").hidden = !frozen; };
+const showFreeze = () => { $("freeze").classList.toggle("on", frozen); $("frozen").hidden = !frozen; };
+const toggleFreeze = () => { frozen = !frozen; showFreeze(); rec("freeze", frozen); };
 $("freeze").onclick = toggleFreeze;
 imgInput.onchange = () => { if (imgInput.files) void addFiles(imgInput.files); imgInput.value = ""; };
 const sm = $<HTMLInputElement>("sizemix");
@@ -523,17 +537,21 @@ $<HTMLSelectElement>("fw-tone").onchange = (e) => { fw.tone = (e.target as HTMLS
 const st = $<HTMLInputElement>("static");
 st.oninput = () => { staticAmt = +st.value / 100; $("static-val").textContent = st.value; };
 const mh = $<HTMLInputElement>("mayhem");
-mh.oninput = () => { mayhem = +mh.value / 100; $("mayhem-val").textContent = mh.value; };
+mh.oninput = () => { mayhem = +mh.value / 100; $("mayhem-val").textContent = mh.value; rec("mayhem", mayhem); };
 addEventListener("keydown", (e) => {
   const tg = e.target as HTMLInputElement;
   if (tg.tagName === "INPUT" && tg.type !== "range") return;
   const k = e.key.toLowerCase();
   if (e.shiftKey && /^Digit[1-9]$/.test(e.code)) { setPreset(+e.code.slice(5) - 1); return; }
   if (k === " ") { e.preventDefault(); actions.burst!(); }
-  else if (k === "arrowright") actions.next!(); else if (k === "arrowleft") actions.prev!();
+  else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); nudge(k === "arrowright" ? 1 : -1, e.shiftKey, e.altKey); }
+  else if (k === "." || k === ">") actions.next!(); else if (k === "," || k === "<") actions.prev!();
+  else if (k === "r" && !e.metaKey && !e.ctrlKey) toggleRec();
+  else if (k === "home") seekTo(0); else if (k === "end") seekTo(songDur());
+  else if (k === "=" || k === "+") tl.zoom(0.5); else if (k === "-" || k === "_") tl.zoom(2);
   else if (k === "s") actions.shuffle!(); else if (k === "c") actions.cycle!(); else if (k === "f") actions.full!();
   else if (k === "z") actions.static!(); else if (k === "v") actions.cam!(); else if (k === "p") setPreset(presetIdx + 1);
-  else if (k === "k") togglePlay(); else if (k === "x") toggleFreeze(); else if (k === "l") songInput.click();
+  else if (k === "k" || (k === "enter" && tg.tagName !== "BUTTON")) togglePlay(); else if (k === "x") toggleFreeze(); else if (k === "l") songInput.click();
   else if (k === "m") startMic();
   else if (/^[1-9]$/.test(k)) { const p = pics[+k - 1]; if (p) holdClick(p, false); }
   else if (k === "arrowup" || k === "arrowdown") { mh.value = String(+mh.value + (k === "arrowup" ? 5 : -5)); mh.oninput!(new Event("input")); }
@@ -554,3 +572,195 @@ renderThumbs();
 (window as any).__cards = () => pics.map((p) => { const c = cardCache.get(p.url); return c ? { def: p.def ?? "mine", w: c.width, h: c.height, refit: c instanceof HTMLCanvasElement } : null; });
 (window as any).__words = () => words.length;
 (window as any).__cardsRaw = () => Object.fromEntries([...cardCache].filter(([, c]) => c instanceof HTMLCanvasElement));
+
+// =====================================================================
+// Studio: takes (event log), timeline, record, snap, work area
+// =====================================================================
+let songKey = "";
+let takes: Take[] = [];
+let take: Take | null = null;
+let recording: { from: number; buf: Ev[]; lastT: number } | null = null;
+let loopOn = localStorage.getItem("redactedlive.loop") === "1";
+let exportFps = +(localStorage.getItem("redactedlive.fps") || 30);
+const songDur = () => (audio.el && isFinite(audio.el.duration) ? audio.el.duration : analysis?.duration ?? 0);
+const songNow = () => audio.el?.currentTime ?? 0;
+const songMode = () => useTrack();
+function presetColor(id: string) { const ic = ICONS[id]; return ic ? ic.a : "#2b2f3a"; }
+const tl = new Timeline({
+  duration: songDur, time: songNow, seek: (t) => seekTo(t), playing: () => !!audio.el && !audio.el.paused,
+  analysis: () => analysis, take: () => take, fps: () => exportFps,
+  presetName: (id) => PRESETS.find((p) => p.id === id)?.name ?? id, presetColor,
+  changed: () => { saveWork(); showTransport(); },
+}, $("timeline"));
+(window as any).__tl = tl;
+
+/** Current look as a state snapshot. */
+function lookNow(): LookState {
+  return { preset: PRESETS[presetIdx]!.id, pic: cur ? pics.indexOf(cur) : 0, held: held.map((x) => pics.indexOf(x)), freeze: frozen, static: staticOn,
+    mayhem, cycle: beatCycle, bloom: fwOn, hits: hitMode };
+}
+/** Put the look into a state without recording anything. */
+function applyLook(st: LookState) {
+  applying = true;
+  try {
+    const pi = PRESETS.findIndex((p) => p.id === st.preset); if (pi >= 0 && pi !== presetIdx) setPreset(pi);
+    if (st.bloom !== fwOn) setFireworks(st.bloom);
+    const h = st.held.map((i) => pics[i]).filter(Boolean) as Pic[];
+    if (h.length !== held.length || h.some((x, i) => x !== held[i])) { held = h; renderThumbs(); }
+    if (!songCycle() || !st.cycle) { const p = held[0] ?? pics[st.pic]; if (p && p !== cur) { cur = p; markThumbs(); } }
+    if (st.freeze !== frozen) { frozen = st.freeze; showFreeze(); }
+    if (st.static !== staticOn) { staticOn = st.static; $("pad-static").classList.toggle("on", staticOn); }
+    if (Math.abs(st.mayhem - mayhem) > 1e-4) { mayhem = st.mayhem; mh.value = String(Math.round(mayhem * 100)); $("mayhem-val").textContent = mh.value; }
+    if (st.cycle !== beatCycle) { beatCycle = st.cycle; $("pad-cycle").classList.toggle("on", beatCycle); }
+    if (st.hits !== hitMode && HIT_MODES.includes(st.hits as HitMode)) { hitMode = st.hits as HitMode; showHits(); }
+  } finally { applying = false; }
+}
+
+// ---- Beat cycle on the song clock (same picture at the same moment, every time) ----
+let anchor = { t: 0, pic: 0 };
+const songCycle = () => songMode() && beatCycle && !camOn && !fwOn && pool().length > 1;
+function cycleBeats(): number[] { const h = analysis!.hits; return HIT_MODES.indexOf(hitMode) < 4 ? h[hitMode as Band] : h.kick; }
+function countIn(l: number[], a: number, b: number) { const lb = (x: number) => { let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m]! <= x) lo = m + 1; else hi = m; } return lo; }; return lb(b) - lb(a); }
+function cyclePic(t: number): Pic | null {
+  const list = pool(); if (list.length < 2) return null;
+  let a = anchor;
+  if (take && !recording) { const lt = lastEventT(take, t, ["pic", "hold"]); a = { t: Math.max(0, lt), pic: stateAt(take, Math.max(0, lt)).pic }; }
+  const n = Math.floor(countIn(cycleBeats(), a.t, t) / swapEvery(mayhem));
+  const start = pics[a.pic], i0 = Math.max(0, start ? list.indexOf(start) : 0);
+  return list[((i0 + n) % list.length + list.length) % list.length]!;
+}
+function recPic() { if (cur) { anchor = { t: songNow(), pic: pics.indexOf(cur) }; rec("pic", pics.indexOf(cur)); } }
+
+// ---- Recording / editing hook ----
+let lastMayhemRec = 0;
+rec = (type, v) => {
+  if (applying || !songMode()) return;
+  const t = Math.round(songNow() * exportFps) / exportFps;
+  if (type === "hold" && v.length) anchor = { t: songNow(), pic: v[0] };
+  if (recording) {
+    if (type === "mayhem") { const last = recording.buf[recording.buf.length - 1]; if (last?.type === "mayhem" && performance.now() - lastMayhemRec < 120) { last.v = v; return; } lastMayhemRec = performance.now(); }
+    recording.buf.push({ id: newId(), t: songNow(), type, v }); return;
+  }
+  if (!take) return;
+  // Not recording: the move edits the take at the playhead.
+  editTake(() => {
+    take!.events = take!.events.filter((e) => !(e.type === type && Math.abs(e.t - t) < 0.5 / exportFps));
+    take!.events.push({ id: newId(), t, type, v }); sortEvents(take!.events);
+  });
+};
+/** Every take change goes through here (undo hooks in phase 3). */
+function editTake(fn: () => void) { if (!take) return; fn(); saveTakes(songKey, takes); tl.invalidate(); lastApplied = -1; renderTakes(); }
+
+function toggleRec() {
+  if (recording) return stopRec();
+  if (!audio.el || !analysis) { status("Load a song (and let it finish analyzing) to record."); return; }
+  if (!take) newTake();
+  recording = { from: songNow(), buf: [], lastT: songNow() };
+  anchor = { t: songNow(), pic: cur ? pics.indexOf(cur) : 0 };
+  if (take!.events.length === 0 && recording.from < 0.05) take!.start = lookNow();
+  else if (take!.events.length === 0) take!.start = lookNow();
+  if (audio.el.paused) void audio.el.play();
+  showTransport();
+}
+function stopRec() {
+  if (!recording || !take) return;
+  const to = Math.max(songNow(), recording.lastT);
+  const r = recording; recording = null;
+  editTake(() => { take!.events = punch(take!, r.from, to + 1e-6, r.buf); });
+  status(`Recorded ${r.buf.length} moves (${timecode(r.from, exportFps)} → ${timecode(to, exportFps)})`);
+  showTransport();
+}
+function newTake() {
+  take = { version: 1, name: "Take " + (takes.length + 1), song: songKey, seed: getSeed(), start: lookNow(), events: [] };
+  takes.push(take); saveTakes(songKey, takes); renderTakes(); tl.invalidate();
+}
+function selectTake(i: number) {
+  if (recording) stopRec();
+  take = i >= 0 ? takes[i] ?? null : null;
+  if (take) setSeed(take.seed);
+  localStorage.setItem("redactedlive.take." + songKey, String(i));
+  lastApplied = -1; tl.invalidate(); showTransport();
+}
+function renderTakes() {
+  const sel = $<HTMLSelectElement>("take-sel");
+  sel.innerHTML = `<option value="-1">No take (just play)</option>` + takes.map((t, i) => `<option value="${i}">${t.name} · ${t.events.length} moves</option>`).join("") + `<option value="new">＋ New take</option>`;
+  sel.value = take ? String(takes.indexOf(take)) : "-1";
+}
+$<HTMLSelectElement>("take-sel").onchange = (e) => {
+  const v = (e.target as HTMLSelectElement).value;
+  if (v === "new") { newTake(); selectTake(takes.length - 1); } else selectTake(+v);
+  renderTakes();
+};
+$("rec").onclick = () => toggleRec();
+$("reroll").onclick = () => { const sd = reroll(); if (take) editTake(() => { take!.seed = sd; }); status("New random variation (seed " + sd + ")"); };
+$("loop").onclick = () => { loopOn = !loopOn; localStorage.setItem("redactedlive.loop", loopOn ? "1" : "0"); showTransport(); };
+
+// ---- Seek / nudge ----
+let burstT = -1;
+function seekTo(t: number) {
+  const el = audio.el; if (!el) return;
+  t = Math.max(0, Math.min(songDur() - 1e-3, t));
+  el.currentTime = t; burstT = t; lastApplied = -1;
+  if (!take) anchor = { t, pic: cur ? pics.indexOf(cur) : 0 };
+  showTransport();
+}
+(window as any).__seek = seekTo;
+function nudge(dir: number, big: boolean, beat: boolean) {
+  const t = songNow(), fps = exportFps;
+  let nt: number;
+  if (beat && analysis) { const g = analysis.grid, b = (t - g.offset) / g.period; const k = dir > 0 ? Math.floor(b + 1e-6) + 1 : Math.ceil(b - 1e-6) - 1; nt = g.offset + k * g.period; }
+  else nt = (Math.round(t * fps) + dir * (big ? 10 : 1)) / fps;
+  if (tl.selected && take) { const ev = tl.selected; const target = beat ? nt - t + ev.t : ev.t + dir * (big ? 10 : 1) / fps; moveEvent(ev, beat && analysis ? tl.snap(target).t : Math.round(target * fps) / fps, true); return; }
+  if (audio.el && !audio.el.paused) audio.el.pause();
+  seekTo(nt);
+}
+function moveEvent(ev: Ev, t: number, done: boolean) { if (!take) return; ev.t = Math.max(0, t); sortEvents(take.events); if (done) editTake(() => {}); else { tl.invalidate(); lastApplied = -1; } }
+
+// ---- Per-frame studio work (cheap: one stateAt fold + overlay draw) ----
+let lastApplied = -1;
+function studioFrame() {
+  const el = audio.el;
+  if (el && songMode()) {
+    const t = el.currentTime;
+    const ws = tl.work;
+    if (loopOn && ws && !el.paused && !recording && (t >= ws.b || t < ws.a - 0.25)) { seekTo(ws.a); }
+    if (recording) { if (t < recording.lastT - 0.5) stopRec(); else recording.lastT = t; }
+    else if (take) {
+      if (t !== lastApplied) { applyLook(stateAt(take, t)); lastApplied = t; }
+      // Fire bursts crossed since the last frame (forward play only).
+      if (!el.paused && burstT >= 0 && t > burstT && t - burstT < 0.5) for (const e of take.events) if (e.type === "burst" && e.t > burstT && e.t <= t) { applying = true; actions.burst!(); applying = false; }
+      burstT = t;
+    }
+    if (songCycle()) { const p = cyclePic(t); if (p && p !== cur) { cur = p; markThumbs(); } }
+  }
+  tl.tick();
+  showClock();
+}
+let clockTxt = "";
+function showClock() {
+  const t = songNow(), s = (analysis ? barBeat(analysis.grid, t) + "  ·  " : "") + timecode(t, exportFps);
+  if (s !== clockTxt) { clockTxt = s; $("clock").textContent = s; }
+}
+function showTransport() {
+  $("rec").classList.toggle("on", !!recording); $("rec").textContent = recording ? "■ Stop" : "● REC";
+  $("loop").classList.toggle("on", loopOn);
+  $("loop").title = tl.work ? "Loop the work area" : "Drag on the WORK strip to set a loop range";
+  $("studio").classList.toggle("recording", !!recording);
+}
+
+// ---- Work area persistence per song ----
+function saveWork() { if (songKey) localStorage.setItem("redactedlive.work." + songKey, JSON.stringify({ work: tl.work, marks: tl.marks })); }
+function loadWork() { try { const w = JSON.parse(localStorage.getItem("redactedlive.work." + songKey) || "null"); tl.work = w?.work ?? null; tl.marks = w?.marks ?? { in: null, out: null }; } catch { tl.work = null; } }
+
+onAnalysis = () => {
+  songKey = $("song-name").textContent || "song";
+  takes = loadTakes(songKey);
+  const ti = +(localStorage.getItem("redactedlive.take." + songKey) ?? -1);
+  take = takes[ti] ?? null; if (take) setSeed(take.seed);
+  loadWork(); renderTakes(); tl.fit(); showTransport();
+};
+renderTakes(); showTransport();
+$("zoom-in").onclick = () => tl.zoom(0.5);
+$("zoom-out").onclick = () => tl.zoom(2);
+$("zoom-fit").onclick = () => tl.fit();
+(window as any).__studio = () => ({ take, takes: takes.length, recording: !!recording, work: tl.work, marks: tl.marks, anchor, seed: getSeed(), fps: exportFps });

@@ -19,9 +19,10 @@ export const gridBeat = (g: BeatGrid, t: number) => (t - g.offset) / g.period;
 export const gridTime = (g: BeatGrid, beat: number) => g.offset + beat * g.period;
 /** "bar.beat" label, 1-based (bar 1 beat 1 = first downbeat). */
 export function barBeat(g: BeatGrid, t: number) {
-  const b = gridBeat(g, t), n = Math.floor(b + 1e-6), frac = b - n;
+  let b = gridBeat(g, t); const near = Math.round(b); if (Math.abs(b - near) < 0.005) b = near;
+  const n = Math.floor(b), frac = b - n;
   const bar = Math.floor(n / g.perBar) + 1, beat = ((n % g.perBar) + g.perBar) % g.perBar + 1;
-  return frac > 0.02 ? `${bar}.${beat}.${Math.round(frac * 100).toString().padStart(2, "0")}` : `${bar}.${beat}`;
+  return frac > 0 ? `${bar}.${beat}.${Math.min(99, Math.floor(frac * 100)).toString().padStart(2, "0")}` : `${bar}.${beat}`;
 }
 /** Tempo + phase from kick/snare onsets (80–180 BPM). */
 export function beatGrid(kick: number[], snare: number[]): BeatGrid {

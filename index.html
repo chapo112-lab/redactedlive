@@ -31,6 +31,19 @@
       <input id="audiofile" class="vh" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" />
     </section>
 
+    <section id="studio" class="card">
+      <div id="transport">
+        <button id="rec" title="Record your moves as a take (R)">● REC</button>
+        <select id="take-sel" title="Takes for this song"></select>
+        <button id="reroll" class="ghost" title="New random variation for this take">🎲 Re-roll</button>
+        <button id="loop" class="ghost" title="Loop the work area">⟲ Loop</button>
+        <div id="clock">0:00:00</div>
+        <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part</span>
+        <span class="zoom"><button id="zoom-out" class="ghost" title="Zoom out (−)">−</button><button id="zoom-fit" class="ghost" title="Whole song">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (+)">+</button></span>
+      </div>
+      <div id="timeline"></div>
+    </section>
+
     <section id="strip" class="card">
       <div id="thumbs"></div>
       <div id="strip-tools">
@@ -79,8 +92,8 @@
       <div class="pads">
         <button class="pad hot" id="pad-burst">⚡ Burst<kbd>Space</kbd></button>
         <button class="pad" id="pad-static">Static burst<kbd>Z</kbd></button>
-        <button class="pad" id="pad-prev">◀ Prev<kbd>←</kbd></button>
-        <button class="pad" id="pad-next">Next ▶<kbd>→</kbd></button>
+        <button class="pad" id="pad-prev">◀ Prev<kbd>,</kbd></button>
+        <button class="pad" id="pad-next">Next ▶<kbd>.</kbd></button>
         <button class="pad" id="pad-shuffle">🎲 Shuffle<kbd>S</kbd></button>
         <button class="pad" id="pad-cycle">🔁 Beat cycle<kbd>C</kbd></button>
         <button class="pad" id="pad-cam">📷 Live cam<kbd>V</kbd></button>
