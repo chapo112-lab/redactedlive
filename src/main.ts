@@ -6,6 +6,7 @@ import { analyzeSong, HitCursor, BANDS, type Band, type HitMap } from "./hits";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
 import { PRESETS, ICONS, STARRED, type FrameIn } from "./presets";
 import { Bloom, loadPacks, type Tone } from "./bloom";
+import { FrameTimer } from "./perf";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("gl");
@@ -319,14 +320,20 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const swapEvery = (m: number) => (m < 0.2 ? 8 : m < 0.5 ? 4 : m < 0.8 ? 2 : 1);
 
 // ---------- Frame loop ----------
-const stats = { kickPeak: 0, fireworks: false, mid: 0, frozen: false, held: 0, pics: 0, preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
+const perf = new FrameTimer(240);
+(window as any).__perf = perf;
+const stats = { frameP95: 0, frameAvg: 0, kickPeak: 0, fireworks: false, mid: 0, frozen: false, held: 0, pics: 0, preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
 (window as any).__live = stats;
 let last = performance.now(), fpsT = last, fpsN = 0;
 const t0 = performance.now();
 function frame(nowMs: number) {
   requestAnimationFrame(frame);
+  const tStart = performance.now();
+  try { renderFrame(nowMs); } finally { perf.add(performance.now() - tStart); }
+}
+function renderFrame(nowMs: number) {
   const dt = Math.min(0.1, (nowMs - last) / 1000); last = nowMs;
-  fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = stats.fps + " fps"; }
+  fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = `${stats.fps} fps · ${perf.p95().toFixed(1)} ms`; stats.frameP95 = +perf.p95().toFixed(2); stats.frameAvg = +perf.avg().toFixed(2); }
   stats.frames++;
   const a = { ...latest, beat: pendingBeat, hiHit: pendingHi }; pendingBeat = false; pendingHi = false;
   const preset = PRESETS[presetIdx]!;
@@ -517,6 +524,13 @@ document.body.addEventListener("dragover", (e) => { e.preventDefault(); if (e.da
 document.body.addEventListener("dragleave", () => stage.classList.remove("drag"));
 document.body.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drag"); if (e.dataTransfer?.files?.length) void addFiles(e.dataTransfer.files); });
 (window as any).__addFiles = addFiles;
+/** Speed check: seek and resolve when the next frame has been drawn (ms). */
+(window as any).__scrubTest = (t: number) => new Promise<number>((ok) => {
+  const el = audio.el; if (!el) return ok(-1);
+  const t0 = performance.now();
+  el.addEventListener("seeked", () => ok(performance.now() - t0), { once: true });
+  el.currentTime = t;
+});
 renderThumbs();
 (window as any).__cards = () => pics.map((p) => { const c = cardCache.get(p.url); return c ? { def: p.def ?? "mine", w: c.width, h: c.height, refit: c instanceof HTMLCanvasElement } : null; });
 (window as any).__words = () => words.length;
