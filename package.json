@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port 8798 --open",
+    "dev": "lsof -ti:4703 | xargs kill -9 2>/dev/null || true; echo; echo \"  ==> Open http://localhost:4703\"; echo; vite --port 4703 --strictPort --host localhost --open",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 8798"
+    "preview": "vite preview --port 4703 --strictPort --host localhost"
   },
   "devDependencies": {
     "typescript": "^5.6.0",
