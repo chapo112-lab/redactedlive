@@ -63,7 +63,7 @@ try:
         check("spot-checked frames match the card PNGs", all(d < 12 for _, d in diffs))
         pg.evaluate("window.__seek(20); window.__f0 = window.__live.frames"); pg.wait_for_function("window.__live.frames > window.__f0 + 2", timeout=5000); check("no card in the intro gap", pg.evaluate("window.__studio().lyricShown") is None)
         # 9:16
-        pg.evaluate("window.__setAspect(true)"); pg.wait_for_timeout(300); s0 = lyr[3]; pg.evaluate(f"window.__seek({(s0['start']+s0['end'])/2})"); pg.wait_for_timeout(200)
+        pg.evaluate("window.__setAspect(true)"); pg.wait_for_timeout(300); s0 = lyr[3]; pg.evaluate(f"window.__seek({(s0['start']+s0['end'])/2})"); pg.wait_for_timeout(900)
         d9 = diff(canvas(pg).resize((270, 480)).resize((480, 270)), Image.open(os.path.join(preset, "cards-9x16", os.path.basename(s0["card"]).replace(".png", "_9x16.png"))).resize((270, 480)).resize((480, 270)))
         print("9:16 diff", round(d9, 1)); check("9:16 mode uses *_9x16 cards", d9 < 12)
         pg.evaluate("window.__setAspect(false)"); pg.wait_for_timeout(300)

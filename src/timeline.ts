@@ -8,7 +8,7 @@ export interface TimelineHost {
   changed(): void; // work area / marks changed
 }
 export type Snap = { t: number; kind: "beat" | "hit" | "frame" | "free" };
-type Drag = { mode: "scrub" | "work-new" | "work-a" | "work-b" | "work-move" | "event" | "lyric" | "in" | "out"; x0: number; t0: number; a0?: number; b0?: number; ev?: Ev; evT0?: number; ly?: Lyric };
+type Drag = { mode: "scrub" | "work-new" | "work-a" | "work-b" | "work-move" | "event" | "lyric" | "lane" | "in" | "out"; x0: number; t0: number; a0?: number; b0?: number; ev?: Ev; evT0?: number; ly?: Lyric };
 
 const GUT = 64, H = 202;
 const Y = { work: 0, ruler: 16, wave: 34, hits: 106, lyrics: 124, looks: 150, ev: 180, end: 198 };
@@ -29,6 +29,8 @@ export class Timeline {
   onSelect: ((ev: Ev | null) => void) | null = null;
   selLyric: Lyric | null = null;
   onLyricDrag: ((l: Lyric, start: number, done: boolean) => void) | null = null;
+  /** Shift+drag on the LYRICS lane: move every card by dt (works locked or unlocked). */
+  onLaneDrag: ((dt: number, done: boolean) => void) | null = null;
   private drag: Drag | null = null; private snapShow: (Snap & { x: number; y: number }) | null = null;
   private w = 0; private dpr = 1; private dirty = true; private lastPlay = -1; private hoverX = -1;
   constructor(private host: TimelineHost, private box: HTMLElement) {
@@ -92,7 +94,9 @@ export class Timeline {
   private down(e: PointerEvent) {
     if (e.button !== 0 || e.offsetX < GUT) return;
     this.over.setPointerCapture(e.pointerId);
-    const x = e.offsetX, t = this.tOf(x), h = this.hitTest(x, e.offsetY);
+    const x = e.offsetX, t = this.tOf(x);
+    if (e.shiftKey && e.offsetY >= Y.lyrics && e.offsetY < Y.looks && this.host.take()?.lyrics?.length) { this.drag = { mode: "lane", x0: x, t0: t }; return; }
+    const h = this.hitTest(x, e.offsetY);
     if (typeof h === "object" && "ly" in h) {
       this.selLyric = h.ly; if (this.selected) { this.selected = null; this.onSelect?.(null); }
       this.drag = { mode: "lyric", x0: x, t0: t, ly: h.ly, evT0: h.ly.start }; this.invalidate(); return;
@@ -117,6 +121,7 @@ export class Timeline {
     const d = this.drag; this.drag = null; this.snapShow = null;
     if (d.mode === "work-new" && Math.abs(e.offsetX - d.x0) < 4) { /* click on strip: nothing */ }
     if (d.mode === "event" && d.ev) this.onEventDrag?.(d.ev, d.ev.t, true);
+    if (d.mode === "lane") this.onLaneDrag?.(Math.round((this.tOf(e.offsetX) - d.t0) * this.host.fps()) / this.host.fps(), true);
     if (d.mode === "lyric" && d.ly) this.onLyricDrag?.(d.ly, d.ly.start, true);
     if (this.work && this.work.b - this.work.a < 1 / this.host.fps()) this.work = null;
     this.host.changed(); this.invalidate();
@@ -134,6 +139,7 @@ export class Timeline {
         this.work = { a, b: a + len }; this.snapShow = { ...this.snap(a, free), x: this.xOf(a), y: e.offsetY }; break; }
       case "in": this.marks.in = s.t; break;
       case "out": this.marks.out = s.t; break;
+      case "lane": { this.onLaneDrag?.(Math.round((this.tOf(e.offsetX) - d.t0) * this.host.fps()) / this.host.fps(), false); this.snapShow = null; break; }
       case "lyric": { const nt = this.snap(d.evT0! + (this.tOf(e.offsetX) - d.t0), free); this.snapShow = { ...nt, x: this.xOf(nt.t), y: e.offsetY }; this.onLyricDrag?.(d.ly!, nt.t, false); break; }
       case "event": { const nt = this.snap(d.evT0! + (this.tOf(e.offsetX) - d.t0), free); this.snapShow = { ...nt, x: this.xOf(nt.t), y: e.offsetY }; this.onEventDrag?.(d.ev!, nt.t, false); break; }
     }

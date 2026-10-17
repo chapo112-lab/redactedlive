@@ -113,3 +113,19 @@ length mismatch shows a warning; you can import anyway.
   Export Template writes them back as lyric slots (picture slots are cut around them).
 
 Test: `python3 scripts/import_test.py SONG.mp3 PRESET_DIR`.
+
+## Auto-align and Lyrics offset (v0.9)
+Templates can carry `"align": { "rate": 100, "env": "<base64 bytes>" }`: a 100 Hz onset envelope
+of the song they were timed on (`make_lyric_template.py --audio song.mp3`; Live's Export Template adds it
+automatically). On import, Live cross-correlates it with the loaded song (±10 s) and shifts the cards
+(and moves) by the best match when the match score is ≥ 20 % — so a different render, a WAV vs MP3, or a
+file with leading silence still lines up. The status line says e.g. "Auto-aligned +1.50 s (match 99%)".
+
+Next to 🔒 Lyrics locked: **−1f / −10ms / Lyrics ±x.xxx s / +10ms / +1f / 🎯 Auto-align**, and
+**Shift-drag the LYRICS lane** to slide all cards. All undoable.
+
+Open slots: seeded random pictures from your loaded pictures (same every import), beat cycle on.
+With no pictures loaded the previous lyric card holds (black before the first) — the redactedLive
+placeholder never shows in a lyric take.
+
+Tests: `python3 scripts/realtime_test.py SONG PRESET_DIR LEAD_SONG LEAD_SECONDS` (real playback, not seeking).
