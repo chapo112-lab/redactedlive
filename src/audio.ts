@@ -3,7 +3,7 @@
  * Beat = spectral flux in the low band above an adaptive threshold (mean + k·std
  * over the last ~1 s), with a refractory gap so one kick fires once.
  */
-export interface AudioFrame { mid: number; hi: number; hiHit: boolean; beat: boolean; bass: number; energy: number; flux: number; bpm: number }
+export interface AudioFrame { bassRaw: number; mid: number; hi: number; hiHit: boolean; beat: boolean; bass: number; energy: number; flux: number; bpm: number }
 
 export class AudioEngine {
   ctx: AudioContext | null = null;
@@ -71,7 +71,7 @@ export class AudioEngine {
   }
 
   read(now: number): AudioFrame {
-    const out: AudioFrame = { mid: 0, hi: 0, hiHit: false, beat: false, bass: 0, energy: 0, flux: 0, bpm: 0 };
+    const out: AudioFrame = { bassRaw: 0, mid: 0, hi: 0, hiHit: false, beat: false, bass: 0, energy: 0, flux: 0, bpm: 0 };
     const a = this.analyser;
     if (!a || !this.ctx) return out;
     a.getByteFrequencyData(this.freq);
@@ -87,6 +87,7 @@ export class AudioEngine {
       this.prevLow[i] = v;
     }
     bass /= lowEnd - 1;
+    out.bassRaw = bass;
     // Mids (800 Hz–5 kHz): guitars, leads, distortion.
     const m0 = Math.round(800 / hz), m1 = Math.round(5000 / hz);
     let mid = 0;

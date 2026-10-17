@@ -2,6 +2,7 @@ import { COVER, STATIC } from "./shaders";
 import { AudioEngine } from "./audio";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
 import { PRESETS, ICONS, type FrameIn } from "./presets";
+import { Fireworks, loadPacks } from "./fireworks";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("gl");
@@ -30,8 +31,24 @@ function resize() {
   freeTargets(gl, [base]); base = target(gl, W, H);
   for (const i of instances) i.resize(W, H);
 }
-new ResizeObserver(resize).observe(canvas);
+// ---------- Fireworks mode ----------
+const fw = new Fireworks();
+let fwOn = new URLSearchParams(location.search).get("mode") === "fireworks";
+let fwTex: WebGLTexture | null = null;
+let packs: Record<string, HTMLImageElement[]> = {};
+let spriteSource = "all";
+function userSprites() { return pics.map((p) => { const im = new Image(); im.src = p.url; return im; }).filter((im) => im.src); }
+function refreshSprites() {
+  const all = Object.values(packs).flat();
+  fw.sprites = spriteSource === "mine" ? userSprites() : spriteSource === "all" ? [...all, ...userSprites()] : (packs[spriteSource] ?? all);
+  if (!fw.sprites.length) fw.sprites = all;
+}
+void loadPacks().then((p) => { packs = p; refreshSprites(); (window as any).__packs = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v.length])); });
+(window as any).__fw = fw.stats;
+const _resize = resize;
+new ResizeObserver(() => { _resize(); fw.resize(W, H); }).observe(canvas);
 resize();
+fw.resize(W, H);
 
 // ---------- Pictures (preloaded onto the GPU), hold 1–2 ----------
 type Pic = { t: WebGLTexture; w: number; h: number; url: string };
@@ -69,12 +86,13 @@ async function addFiles(files: FileList | File[]) {
   for (const f of imgs) { try { pics.push(await makePic(f, URL.createObjectURL(f))); } catch { /* unreadable image */ } }
   if (!cur && pics.length) cur = pics[0]!;
   if (songs[0]) await startFile(songs[0]);
+  refreshSprites();
   renderThumbs();
 }
 /** Pictures in play: the held ones if any, else all. */
 const pool = () => (held.length ? held : pics);
 function renderThumbs() {
-  $("drop-hint").style.display = pics.length || camOn ? "none" : "";
+  $("drop-hint").style.display = pics.length || camOn || fwOn ? "none" : "";
   const box = $("thumbs"); box.innerHTML = "";
   pics.forEach((p, i) => {
     const d = document.createElement("div");
@@ -98,7 +116,8 @@ function removePic(p: Pic) {
   const i = pics.indexOf(p); if (i < 0) return;
   pics.splice(i, 1); held = held.filter((x) => x !== p);
   if (cur === p) cur = pics[Math.min(i, pics.length - 1)] ?? null;
-  gl.deleteTexture(p.t); if (p.url) URL.revokeObjectURL(p.url);
+  gl.deleteTexture(p.t);
+  refreshSprites();
   renderThumbs();
 }
 function clearPics() { for (const p of [...pics]) removePic(p); held = []; cur = null; renderThumbs(); }
@@ -162,8 +181,8 @@ $("play").onclick = () => { if (!audio.el) songInput.click(); else togglePlay();
 $("stop").onclick = () => { const el = audio.el; if (!el) return; el.pause(); el.currentTime = 0; syncTransport(); };
 setInterval(syncTransport, 250);
 
-let latest = audio.read(0), pendingBeat = false, pendingHi = false;
-setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; if (f.beat) pendingBeat = true; if (f.hiHit) pendingHi = true; }, 8);
+let latest = audio.read(0), pendingBeat = false, pendingHi = false, kickPeak = 0, beatAt = -1, hiAt = -1;
+setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; const now = performance.now(); kickPeak = Math.max(kickPeak * 0.9, f.bassRaw); if (f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit) { pendingHi = true; hiAt = now; } }, 8);
 
 // ---------- Look state ----------
 let frozen = false;
@@ -175,7 +194,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const swapEvery = (m: number) => (m < 0.2 ? 8 : m < 0.5 ? 4 : m < 0.8 ? 2 : 1);
 
 // ---------- Frame loop ----------
-const stats = { mid: 0, frozen: false, held: 0, pics: 0, preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
+const stats = { kickPeak: 0, fireworks: false, mid: 0, frozen: false, held: 0, pics: 0, preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
 (window as any).__live = stats;
 let last = performance.now(), fpsT = last, fpsN = 0;
 const t0 = performance.now();
@@ -191,7 +210,7 @@ function frame(nowMs: number) {
     hit = 1; beatIndex++;
     if (preset.beatZoom) zoom = 1 + 0.015 + 0.04 * mayhem;
     stats.beats++; $("beatdot").classList.add("on"); setTimeout(() => $("beatdot").classList.remove("on"), 80);
-    if (beatCycle && !camOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
+    if (beatCycle && !camOn && !fwOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
   }
   hiS = lerp(hiS, a.hi, 0.3);
   midS = lerp(midS, a.mid, 1 - Math.exp(-dt / 0.25)); // sustained: ~¼ s
@@ -201,14 +220,25 @@ function frame(nowMs: number) {
   sBurst = staticOn ? 1 : sBurst * Math.exp(-dt / 0.3);
   hit *= Math.exp(-dt / 0.16); burst *= Math.exp(-dt / 0.45); zoom = lerp(zoom, 1, 1 - Math.exp(-dt / 0.12));
   const h = Math.min(1, Math.max(hit, burst));
-  Object.assign(stats, { mid: +midS.toFixed(3), frozen, held: held.length, pics: pics.length, preset: preset.id, staticHi: +Math.max(crackle, hiS * 0.5).toFixed(3), bass: +bassS.toFixed(3), energy: +energyS.toFixed(3), hit: +h.toFixed(3), bpm: a.bpm,
+  Object.assign(stats, { kickPeak: +kickPeak.toFixed(3), fireworks: fwOn, mid: +midS.toFixed(3), frozen, held: held.length, pics: pics.length, preset: preset.id, staticHi: +Math.max(crackle, hiS * 0.5).toFixed(3), bass: +bassS.toFixed(3), energy: +energyS.toFixed(3), hit: +h.toFixed(3), bpm: a.bpm,
     songTime: audio.el ? +audio.el.currentTime.toFixed(2) : 0, songPaused: audio.el ? audio.el.paused : true });
   $("m-beat").style.width = h * 100 + "%"; $("m-bass").style.width = bassS * 100 + "%"; $("m-energy").style.width = energyS * 100 + "%";
   if (a.bpm) $("bpm").textContent = "BPM ~" + a.bpm;
 
   // Source: live cam or the current picture.
   let srcTex: WebGLTexture, sw: number, sh: number;
-  if (camOn && camVideo && camVideo.readyState >= 2 && camTex) {
+  if (fwOn && !frozen) {
+    // Kick = a beat with real low end; hat/snare = a high hit that isn't riding on a kick.
+    const kick = a.beat && kickPeak > 0.3;
+    const pop = (a.hiHit && Math.abs(hiAt - beatAt) > 130) || (a.beat && !kick);
+    fw.update(dt, { beat: kick, hiHit: pop, mid: midS, energy: energyS, mayhem, burst: burstFired });
+    const bgPic = held.length ? cur : null;
+    fw.draw(bgPic ? (document.querySelector(`#thumbs .thumb.held img`) as HTMLImageElement | null) : null);
+    fwTex ??= tex(gl);
+    gl.bindTexture(gl.TEXTURE_2D, fwTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, fw.canvas);
+    srcTex = fwTex; sw = fw.canvas.width; sh = fw.canvas.height;
+  } else if (camOn && camVideo && camVideo.readyState >= 2 && camTex) {
     gl.bindTexture(gl.TEXTURE_2D, camTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, camVideo);
     srcTex = camTex; sw = camVideo.videoWidth; sh = camVideo.videoHeight;
@@ -246,6 +276,13 @@ function vote(id: string, v: "keep" | "hide") {
 }
 function renderBoard() {
   const board = $("board"); board.innerHTML = "";
+  const fwTile = document.createElement("div");
+  fwTile.className = "tile template" + (fwOn ? " on" : ""); fwTile.id = "tpl-fireworks";
+  fwTile.title = "Pictures burst like fireworks on the music (with Electric Edge)";
+  fwTile.style.setProperty("--a", "#1a0b3a"); fwTile.style.setProperty("--b", "#ff2bd6");
+  fwTile.innerHTML = `<div class="art"><span>🎆</span></div><div class="name">Fireworks${fwOn ? " · on" : ""}<small>template</small></div>`;
+  fwTile.addEventListener("click", () => setFireworks(!fwOn));
+  board.appendChild(fwTile);
   // Kept ones first, then the rest in list order.
   const order = PRESETS.map((p, i) => ({ p, i })).sort((x, y) => Number(votes[y.p.id] === "keep") - Number(votes[x.p.id] === "keep"));
   let hiddenCount = 0;
@@ -268,6 +305,14 @@ function renderBoard() {
   link.textContent = hiddenCount ? (showHidden ? "Hide the hidden ones" : `Show hidden (${hiddenCount})`) : "";
 }
 $("show-hidden").addEventListener("click", (e) => { e.preventDefault(); showHidden = !showHidden; renderBoard(); });
+function setFireworks(on: boolean) {
+  fwOn = on;
+  if (on) { setPreset(PRESETS.findIndex((p) => p.id === "electric-edge")); refreshSprites(); }
+  $("drop-hint").style.display = pics.length || camOn || fwOn ? "none" : "";
+  const u = new URL(location.href); on ? u.searchParams.set("mode", "fireworks") : u.searchParams.delete("mode"); history.replaceState(null, "", u);
+  renderBoard();
+}
+(window as any).__setFireworks = setFireworks;
 function setPreset(i: number) {
   presetIdx = ((i % PRESETS.length) + PRESETS.length) % PRESETS.length;
   $("brand-preset").textContent = PRESETS[presetIdx]!.name;
@@ -303,6 +348,10 @@ $("clear-pics").onclick = clearPics;
 const toggleFreeze = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); $("frozen").hidden = !frozen; };
 $("freeze").onclick = toggleFreeze;
 imgInput.onchange = () => { if (imgInput.files) void addFiles(imgInput.files); imgInput.value = ""; };
+const sm = $<HTMLInputElement>("sizemix");
+sm.oninput = () => { fw.sizeMix = +sm.value / 100; };
+$("fw-alt").onclick = () => { fw.alternate = !fw.alternate; $("fw-alt").classList.toggle("on", fw.alternate); };
+$<HTMLSelectElement>("fw-src").onchange = (e) => { spriteSource = (e.target as HTMLSelectElement).value; refreshSprites(); };
 const st = $<HTMLInputElement>("static");
 st.oninput = () => { staticAmt = +st.value / 100; $("static-val").textContent = st.value; };
 const mh = $<HTMLInputElement>("mayhem");

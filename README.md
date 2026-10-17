@@ -41,6 +41,10 @@ Big picture, the **player** (▶/⏸, ⏹, seek, song name, 🎵 Load song, ❄ 
 2. `render(f)` gets the picture (`f.base`) and live audio (`f.beat`, `f.hit`, `f.bass`, `f.energy`, `f.hi`, `f.burst`, `f.mayhem`) and returns the texture to show. The static layer goes on top automatically.
 3. In `src/presets/index.ts`, import it, add it to `PRESETS`, and give it an emoji and two colors in `ICONS`.
 
+## 🎆 Fireworks template
+The top board tile turns on Fireworks with Electric Edge. Sprites burst on a dark sky: kicks give big blooms with a launch trail, hats and snares give small pops and clusters, guitar/sustain gives crackle trails, and every 16 kicks a ring, grid or spiral blooms. The active preset runs on top, so its effect shows on the sprite outlines.
+Built-in packs (in `public/sprites/`, about 1.5 MB): 40 CHAPO/EMO/ASCII images including the Diogenes ones, plus neon and white shape sets. Your own dropped pictures join in. In **More**: Size mix (small to big), ↔ Alternate L/R (two sprites trade places on beats), and sprite source. `?mode=fireworks` opens it directly.
+
 ## Songs
 **🎵 Load song** (or drop a file anywhere, or press L): mp3, wav, m4a, aac, flac, ogg, aiff. If the browser can't play a format directly, it is decoded and replayed as WAV. Play/pause (K) and seek bar.
 

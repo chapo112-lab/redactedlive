@@ -67,3 +67,9 @@ input[type=range]{width:100%;accent-color:var(--hot)}
 .pad.hot{border-color:var(--hot)}
 kbd{font:500 10px ui-monospace,Menlo,monospace;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 :fullscreen#stage{border-radius:0}
+
+.tile.template .name small{display:block;font-weight:500;font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.tile.template{grid-column:1 / -1}
+.tile.template .art{height:70px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+select{font:inherit;color:var(--ink);background:#05060a;border:1px solid var(--line);border-radius:8px;padding:6px}
