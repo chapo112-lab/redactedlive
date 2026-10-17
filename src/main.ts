@@ -1123,6 +1123,7 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
   selectTake(takes.length - 1); renderTakes(); showLyricLock(); tl.invalidate();
   const nl = tk.lyrics?.length ?? 0, open = tpl.slots.length - nl;
   status(`Imported "${tk.name}": ${nl} locked lyric cards${v916 ? ` (+${v916} vertical)` : ""}, ${open} open slots, ${tpl.looks.length} looks.` + (missing.length ? ` ${missing.length} card picture(s) not picked — they show as black.` : "") + (warn.length ? " (song mismatch accepted)" : "") + alMsg);
+  (window as any).__lastImport = { lyrics: nl, cards: found, cards916: v916, missing, warnings: warn };
   if (missing.length && nl) {
     await presetsReady;
     const pr = presetList.find((p) => p.name.toLowerCase() === tpl.song.name.toLowerCase());
@@ -1135,7 +1136,6 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
     }
     askForCards(tk, missing);
   }
-  (window as any).__lastImport = { lyrics: nl, cards: found, cards916: v916, missing, warnings: warn };
 }
 /** File names (lower-case, any folder) of the current take's lyric cards, 16:9 and 9:16. */
 function lyricCardNames(): Set<string> { const s = new Set<string>(); for (const l of take?.lyrics ?? []) { s.add(cardKey(l.card)); s.add(card916(l.card)); } return s; }
