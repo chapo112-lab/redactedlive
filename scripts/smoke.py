@@ -66,7 +66,7 @@ try:
         ev = pg.evaluate("(() => { const s = window.__studio(); const e = s.take.events.find(e => e.type === 'preset'); return e ? { t: e.t, x: window.__tl.xOf(e.t) } : null })()")
         if ev:
             box = pg.locator("#timeline").bounding_box()
-            pg.mouse.move(box["x"] + ev["x"], box["y"] + 138); pg.mouse.down(); pg.mouse.move(box["x"] + ev["x"] + 40, box["y"] + 138, steps=5)
+            pg.mouse.move(box["x"] + ev["x"], box["y"] + 165); pg.mouse.down(); pg.mouse.move(box["x"] + ev["x"] + 40, box["y"] + 165, steps=5)
             pg.screenshot(path="/tmp/rl-eventdrag.png"); pg.mouse.up(); pg.wait_for_timeout(150)
             moved = pg.evaluate(f"window.__studio().take.events.filter(e => e.type === 'preset').map(e => e.t)")
             print("preset times after drag", moved); check("event dragged", any(abs(t - ev["t"]) > 0.05 for t in moved))

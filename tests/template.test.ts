@@ -47,3 +47,60 @@ test("template: contiguous numbered slots, looks, effects, versioned", () => {
   mkdirSync("tests/fixtures", { recursive: true });
   writeFileSync("tests/fixtures/sample.rmtemplate.json", JSON.stringify(tpl, null, 1) + "\n");
 });
+
+import { parseTemplate, templateToTake, songWarnings, overlayLyrics, cardKey, card916 } from "../src/template";
+import { lyricAt, punch } from "../src/take";
+import { readFileSync, existsSync } from "node:fs";
+const REAL = "/workspace/lyric-cards/rust-belt-halo/preset/rust-belt-halo.rmtemplate.json";
+const base = sampleTake.start;
+
+test("import: lyric slots become locked lyric cards; round-trips through Export Template", () => {
+  const tpl = buildTemplate({ take: sampleTake, songName: "Test Song", grid, ctx, fps: 30, appVersion: "t", presetName: (i) => i, now: new Date(0) });
+  // add two lyric cards to the take and export
+  const withLyr = { ...sampleTake, lyrics: [{ id: 900, start: 5, end: 6.5, words: "hold on", card: "cards/001-hold-on.png" }, { id: 901, start: 9, end: 9.4, words: "go", card: "cards/002-go.png", background: "#000000" }], lyricsLocked: true };
+  const t2 = buildTemplate({ take: withLyr, songName: "Test Song", grid, ctx, fps: 30, appVersion: "t", presetName: (i) => i, now: new Date(0) });
+  const s = t2.slots;
+  for (let i = 0; i + 1 < s.length; i++) expect(s[i]!.end).toBeCloseTo(s[i + 1]!.start, 6);
+  expect(s[0]!.start).toBe(0); expect(s[s.length - 1]!.end).toBe(20);
+  const ly = s.filter((x) => x.type === "lyric");
+  expect(ly.map((x) => [x.start, x.end, x.words, x.locked])).toEqual([[5, 6.5, "hold on", true], [9, 9.4, "go", true]]);
+  expect(s.every((x, i) => x.n === i + 1)).toBe(true);
+  // import it back
+  const p = parseTemplate(JSON.stringify(t2));
+  const tk = templateToTake(p, { song: "Test Song", name: "x", picCount: 4, base });
+  expect(tk.lyrics!.map((l) => [l.start, l.end, l.words, l.card])).toEqual([[5, 6.5, "hold on", "cards/001-hold-on.png"], [9, 9.4, "go", "cards/002-go.png"]]);
+  expect(tk.lyricsLocked).toBe(true);
+  expect(lyricAt(tk.lyrics, 5)!.words).toBe("hold on"); expect(lyricAt(tk.lyrics, 6.5)).toBeNull(); expect(lyricAt(tk.lyrics, 9.2)!.words).toBe("go");
+  // looks replay
+  expect(tk.start.preset).toBe("ghost-peel"); expect(tk.events.filter((e) => e.type === "preset").map((e) => [e.t, e.v])).toEqual([[4.1, "color-peel"], [15, "holo-drift"]]);
+  // re-export the imported take: same lyric slots and same picture cuts outside them
+  const t3 = buildTemplate({ take: tk, songName: "Test Song", grid, ctx, fps: 30, appVersion: "t", presetName: (i) => i, now: new Date(0) });
+  expect(t3.slots.filter((x) => x.type === "lyric").map((x) => [x.start, x.end, x.words])).toEqual(ly.map((x) => [x.start, x.end, x.words]));
+  expect(t3.slots.filter((x) => x.type !== "lyric").map((x) => [x.start, x.pic])).toEqual(s.filter((x) => x.type !== "lyric").map((x) => [x.start, x.pic]));
+  void tpl;
+});
+
+test("punch-in never touches lyric cards", () => {
+  const tk = { ...sampleTake, lyrics: [{ id: 1, start: 2, end: 3, words: "a", card: "a.png" }] };
+  const ev = punch(tk, 0, 20, []);
+  expect(ev.length).toBe(0); expect(tk.lyrics.length).toBe(1);
+});
+
+test("song mismatch warnings + card names", () => {
+  const t = { song: { name: "Rust Belt Halo", duration: 141.24 } } as any;
+  expect(songWarnings(t, "rust-belt-halo", 141.3)).toEqual([]);
+  expect(songWarnings(t, "Other Song", 100).length).toBe(2);
+  expect(cardKey("cards/001-Smokestack.png")).toBe("001-smokestack.png"); expect(card916("cards/001-x.png")).toBe("001-x_9x16.png");
+  expect(() => parseTemplate("{}")).toThrow(); expect(() => parseTemplate(JSON.stringify({ format: "redacted.liveTemplate", version: 2, slots: [] }))).toThrow();
+});
+
+test.if(existsSync(REAL))("real Rust Belt Halo preset: 36 locked lyric cards at their times", () => {
+  const p = parseTemplate(readFileSync(REAL, "utf8"));
+  const tk = templateToTake(p, { song: "Rust Belt Halo", name: "x", picCount: 10, base });
+  const src = p.slots.filter((s) => s.type === "lyric");
+  expect(tk.lyrics!.length).toBe(36); expect(src.length).toBe(36);
+  for (const s of src) { expect(lyricAt(tk.lyrics, s.start + 0.001)!.words).toBe(s.words!); }
+  expect(lyricAt(tk.lyrics, 10)).toBeNull();
+  const out = overlayLyrics([{ n: 1, start: 0, end: p.song.duration, length: p.song.duration, startBar: "", endBar: "", pic: 0 }], tk.lyrics!, true, () => "");
+  expect(out.filter((s) => s.type === "lyric").length).toBe(36);
+});

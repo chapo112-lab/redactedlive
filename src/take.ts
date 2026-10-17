@@ -5,7 +5,17 @@
 export type EvType = "preset" | "pic" | "hold" | "burst" | "freeze" | "static" | "mayhem" | "cycle" | "bloom" | "hits";
 export interface Ev { id: number; t: number; type: EvType; v: any }
 export interface LookState { preset: string; pic: number; held: number[]; freeze: boolean; static: boolean; mayhem: number; cycle: boolean; bloom: boolean; hits: string }
-export interface Take { version: 1; name: string; song: string; seed: number; start: LookState; events: Ev[] }
+/** A lyric card from a template: shown full-frame over the look from start to end. */
+export interface Lyric { id: number; start: number; end: number; words: string; card: string; background?: string; n?: number }
+export interface Take { version: 1; name: string; song: string; seed: number; start: LookState; events: Ev[];
+  /** Locked lyric cards (from Import Template). Recording never touches these. */
+  lyrics?: Lyric[]; lyricsLocked?: boolean }
+/** Lyric on screen at t (lyrics sorted by start). */
+export function lyricAt(l: Lyric[] | undefined, t: number): Lyric | null {
+  if (!l || !l.length) return null;
+  let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m]!.start <= t + 1e-9) lo = m + 1; else hi = m; }
+  const c = l[lo - 1]; return c && t < c.end - 1e-9 ? c : null;
+}
 
 let nextId = 1;
 export const newId = () => nextId++;
@@ -41,6 +51,6 @@ export function punch(take: Take, from: number, to: number, recorded: Ev[]): Ev[
 
 const key = (song: string) => "redactedlive.takes." + song;
 export function loadTakes(song: string): Take[] {
-  try { const l = JSON.parse(localStorage.getItem(key(song)) || "[]") as Take[]; for (const t of l) for (const e of t.events) nextId = Math.max(nextId, e.id + 1); return l; } catch { return []; }
+  try { const l = JSON.parse(localStorage.getItem(key(song)) || "[]") as Take[]; for (const t of l) { for (const e of t.events) nextId = Math.max(nextId, e.id + 1); for (const y of t.lyrics ?? []) nextId = Math.max(nextId, y.id + 1); } return l; } catch { return []; }
 }
 export function saveTakes(song: string, takes: Take[]) { try { localStorage.setItem(key(song), JSON.stringify(takes)); } catch { /* full */ } }
