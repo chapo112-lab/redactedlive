@@ -1,13 +1,14 @@
 {
   "name": "redactedlive",
   "private": true,
-  "version": "0.9.2",
+  "version": "0.10.0",
   "type": "module",
   "scripts": {
     "dev": "bun scripts/free-port.mjs 4703 && vite --port 4703 --strictPort --host localhost --open",
-    "build": "tsc --noEmit && vite build",
+    "build": "bun -e \"import('./scripts/presets-lib.mjs').then(m=>m.writeIndex())\" && tsc --noEmit && vite build",
     "test": "bun test tests",
-    "preview": "vite preview --port 4703 --strictPort --host localhost"
+    "preview": "vite preview --port 4703 --strictPort --host localhost",
+    "add-preset": "bun scripts/add-preset.mjs"
   },
   "devDependencies": {
     "typescript": "^5.6.0",

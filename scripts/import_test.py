@@ -36,7 +36,7 @@ try:
         pg.set_input_files("#tplfile", files)
         pg.wait_for_function("window.__lastImport", timeout=60000)
         li = pg.evaluate("window.__lastImport"); print("import:", {k: v for k, v in li.items() if k != "missing"}, "dialogs:", dialogs)
-        check("song name mismatch warned (and allowed)", any("Import anyway" in d for d in dialogs))
+        check("song name differs but fingerprint matches: no prompt (auto-match)", not any("Import anyway" in d for d in dialogs))
         check(f"{len(lyr)} lyric cards imported with pictures", li["lyrics"] == len(lyr) == 36 and li["cards"] == 36 and not li["missing"])
         st = pg.evaluate("(() => { const s = window.__studio(); return { n: s.take.lyrics.length, locked: s.take.lyricsLocked, name: s.take.name } })()"); print(st)
         check("lyrics locked by default", st["locked"] is True and pg.is_visible("#lyric-lock"))

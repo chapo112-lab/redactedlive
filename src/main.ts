@@ -136,13 +136,28 @@ const AUDIO_EXT = /\.(mp3|wav|wave|m4a|mp4|aac|flac|ogg|oga|opus|aif|aiff|caf|we
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|heic)$/i;
 const isAudio = (f: File) => f.type.startsWith("audio/") || AUDIO_EXT.test(f.name);
 const isImage = (f: File) => f.type.startsWith("image/") || IMAGE_EXT.test(f.name);
+/** Every image ever loaded, by card name — a template loaded later still finds its cards here (any load order). */
+const looseCards = new Map<string, File>();
+const remember = (fs: File[]) => { for (const f of fs) if (isImage(f)) looseCards.set(cardKey(f.name), f); };
+let toastT = 0;
+function toast(msg: string, ok = false) {
+  const t = $("toast"); t.textContent = msg; t.className = ok ? "ok" : ""; t.hidden = false;
+  clearTimeout(toastT); toastT = window.setTimeout(() => (t.hidden = true), ok ? 4000 : 9000);
+}
+(window as any).__toast = toast;
 async function addFiles(files: FileList | File[]) {
-  const list = [...files];
+  const list = [...files]; remember(list);
   let imgs = list.filter(isImage); const songs = list.filter((f) => isAudio(f) && !isImage(f));
   // Lyric card files (named like the take's cards) go to the lyric lane, never into the pictures.
   const cardNames = lyricCardNames();
   const cards = imgs.filter((f) => cardNames.has(cardKey(f.name)));
   if (cards.length) { imgs = imgs.filter((f) => !cards.includes(f)); await addCards(cards); }
+  // No lyric take yet but this looks like a preset's cards folder (001-word.png …): keep them for the template, not as pictures.
+  const cardLike = imgs.filter((f) => /^\d{3}-[^/]+?(_9x16)?\.png$/i.test(f.name));
+  if (!take?.lyrics?.length && !pendingTpl && cardLike.length >= 5) {
+    imgs = imgs.filter((f) => !cardLike.includes(f));
+    const m = `Kept ${cardLike.length} lyric card pictures aside — they go onto the LYRICS lane when you load the template (🎁 Presets or 📥 Import Template).`; status(m); toast(m, true);
+  }
   for (const f of imgs) { try { const p = await makePic(f, URL.createObjectURL(f)); p.name = f.name; pics.push(p); } catch { /* unreadable image */ } }
   if (!cur && pics.length) cur = pics[0]!;
   if (songs[0]) await startFile(songs[0]);
@@ -525,14 +540,14 @@ const songInput = $<HTMLInputElement>("audiofile");
 $("load-song").onclick = () => { audio.unlock(); songInput.click(); };
 songInput.onchange = () => { const f = songInput.files?.[0]; if (f) void startFile(f); songInput.value = ""; };
 const imgInput = $<HTMLInputElement>("imgfile");
-$("add-pics").onclick = () => imgInput.click();
+$("add-pics").onclick = () => { imgInput.value = ""; imgInput.click(); };
 $("clear-pics").onclick = clearPics;
 $("restore-defaults").addEventListener("click", (e) => { e.preventDefault(); restoreDefaults(); });
 void loadDefaults();
 const showFreeze = () => { $("freeze").classList.toggle("on", frozen); $("frozen").hidden = !frozen; };
 const toggleFreeze = () => { frozen = !frozen; showFreeze(); rec("freeze", frozen); };
 $("freeze").onclick = toggleFreeze;
-imgInput.onchange = () => { if (imgInput.files) void addFiles(imgInput.files); imgInput.value = ""; };
+imgInput.onchange = () => { if (imgInput.files?.length) handleFiles([...imgInput.files]).catch((e) => toast("Couldn't add those: " + ((e as Error)?.message || e))); };
 const sm = $<HTMLInputElement>("sizemix");
 sm.oninput = () => { fw.sizeMix = +sm.value / 100; };
 const wordsIn = $<HTMLInputElement>("words");
@@ -579,7 +594,7 @@ addEventListener("keydown", (e) => {
 const stage = $("stage");
 document.body.addEventListener("dragover", (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; stage.classList.add("drag"); });
 document.body.addEventListener("dragleave", () => stage.classList.remove("drag"));
-document.body.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drag"); if (e.dataTransfer) void onDrop(e.dataTransfer); });
+document.body.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drag"); if (e.dataTransfer) onDrop(e.dataTransfer).catch((er) => toast("Drop failed: " + ((er as Error)?.message || er))); });
 (window as any).__addFiles = addFiles;
 /** Speed check: seek and resolve when the next frame has been drawn (ms). */
 (window as any).__scrubTest = (t: number) => new Promise<number>((ok) => {
@@ -1060,8 +1075,10 @@ async function droppedFiles(dt: DataTransfer): Promise<File[]> {
   return out;
 }
 const isTplFile = (f: File) => f.name.toLowerCase().endsWith(TEMPLATE_EXT) || /\.json$/i.test(f.name);
-async function onDrop(dt: DataTransfer) {
-  const files = await droppedFiles(dt);
+async function onDrop(dt: DataTransfer) { return handleFiles(await droppedFiles(dt)); }
+/** Any mix of song / pictures / cards / template / zip / folder contents, in any order. */
+async function handleFiles(files: File[]) {
+  (window as any).__dropLog = { n: files.length, names: files.slice(0, 5).map((f) => f.name) };
   if (files.some((f) => f.name.toLowerCase().endsWith(TEMPLATE_EXT) || /\.zip$/i.test(f.name))) return importTemplateFiles(files);
   return addFiles(files);
 }
@@ -1075,22 +1092,27 @@ async function importTemplateFiles(raw: File[]) {
   // A song in the pick (or zip) loads first.
   const song = files.find((f) => isAudio(f) && !isImage(f) && !/\.json$/i.test(f.name));
   if (song) { pendingTpl = { tpl, files }; await startFile(song); status(`Loading ${song.name}… the template goes in when it's analyzed.`); return; }
-  if (!audio.el || !analysis) { pendingTpl = { tpl, files }; status(`Template "${tpl.song.name}" is ready — now load the song and it goes in automatically.`); songInput.click(); return; }
+  if (!audio.el || !analysis) { pendingTpl = { tpl, files }; const m = `Template "${tpl.song.name}" is ready — now load the song (🎵 Load song) and it goes in automatically.`; status(m); toast(m, true); if ((navigator as any).userActivation?.isActive) songInput.click(); return; }
   await applyTemplate(tpl, files);
 }
 async function applyTemplate(tpl: LiveTemplate, files: File[]) {
   let warn = songWarnings(tpl, songKey, songDur());
   // With an envelope in the template, auto-align handles different renders; only warn on a name mismatch.
   if (tpl.align) warn = warn.filter((w) => !w.startsWith("Song length"));
+  // Auto-match: if the song's fingerprint matches, the file name doesn't matter.
+  if (tpl.align?.env && warn.length) { const se = songEnv(); if (se && findShift(envFromB64(tpl.align.env), se).score >= 0.5) warn = []; }
   if (warn.length && !confirm(warn.join("\n") + "\n\nImport anyway?")) { status("Import cancelled."); return; }
   if (recording) stopRec();
-  const byName = new Map(files.filter(isImage).map((f) => [cardKey(f.name), f]));
+  remember(files);
+  const byName = new Map(looseCards);
   const tk = templateToTake(tpl, { song: songKey, name: `${tpl.take?.name || "Template"} (imported)`, picCount: pics.length, base: lookNow() });
   let found = 0, v916 = 0; const missing: string[] = [];
   for (const l of tk.lyrics ?? []) {
     const f = byName.get(cardKey(l.card));
-    if (f) { try { await putCard(f.name, f, true); found++; } catch { missing.push(l.card); } } else missing.push(l.card);
+    if (f) { try { await putCard(f.name, f, true); found++; } catch { missing.push(l.card); } }
+    else { const b = await loadCard(songKey, cardKey(l.card)); if (b) { try { await putCard(l.card, b, false); found++; } catch { missing.push(l.card); } } else if (lyricTex.has(cardKey(l.card))) found++; else missing.push(l.card); }
     const g = byName.get(card916(l.card)); if (g) { try { await putCard(g.name, g, true); v916++; } catch { /* skip */ } }
+    else if (!lyricTex.has(card916(l.card))) { const b = await loadCard(songKey, card916(l.card)); if (b) { try { await putCard(card916(l.card), b, false); v916++; } catch { /* skip */ } } }
   }
   const al = autoAlign(tk, true);
   const alMsg = !tk.align ? "" : !al ? "" : al.score < 0.2 ? " Auto-align: couldn't match this song confidently — use the Lyrics offset buttons." : ` Auto-aligned ${al.shift >= 0 ? "+" : ""}${al.shift.toFixed(2)} s (match ${(al.score * 100).toFixed(0)}%).`;
@@ -1126,9 +1148,15 @@ function askForCards(tk: Take, missing: string[]) {
   const d = $<HTMLDialogElement>("cards-dlg"); if (!d.open) d.showModal();
 }
 async function addCards(raw: File[]) {
-  const tk = cardsFor ?? take; if (!tk?.lyrics?.length) return;
-  let files: File[]; try { files = await expandFiles(raw); } catch (e) { status("Couldn't open that zip: " + (e as Error).message); return; }
-  const byName = new Map(files.filter(isImage).map((f) => [cardKey(f.name), f]));
+  let files: File[]; try { files = await expandFiles(raw); } catch (e) { status("Couldn't open that zip: " + (e as Error).message); toast("Couldn't open that zip: " + (e as Error).message); return; }
+  remember(files);
+  const tpl = files.find((f) => f.name.toLowerCase().endsWith(TEMPLATE_EXT));
+  if (tpl && !(cardsFor ?? take)?.lyrics?.length) return importTemplateFiles(files);
+  const tk = cardsFor ?? take;
+  const nImg = files.filter(isImage).length;
+  if (!tk?.lyrics?.length) { const m = `Kept ${nImg} card picture${nImg === 1 ? "" : "s"} — they go onto the LYRICS lane when you load the template.`; status(m); toast(m, true); return; }
+  if (!nImg) { toast(`No pictures found in what you picked (${files.length} file${files.length === 1 ? "" : "s"}). Pick the preset's "cards" folder or the preset .zip.`); return; }
+  const byName = new Map(looseCards);
   let found = 0, v916 = 0; const missing: string[] = [];
   for (const l of tk.lyrics) {
     const f = byName.get(cardKey(l.card));
@@ -1136,19 +1164,59 @@ async function addCards(raw: File[]) {
     const g = byName.get(card916(l.card)); if (g) { try { await putCard(g.name, g, true); v916++; } catch { /* skip */ } }
   }
   const li = (window as any).__lastImport; if (li) { li.cards = tk.lyrics.length - missing.length; li.missing = missing; li.cards916 = (li.cards916 || 0) + v916; }
+  toast(`Loaded ${found} lyric card${found === 1 ? "" : "s"}.` + (missing.length ? ` ${missing.length} still missing (e.g. ${cardKey(missing[0]!)}).` : " All cards in place ✓"), !missing.length);
   status(`Loaded ${found} lyric card${found === 1 ? "" : "s"}${v916 ? ` (+${v916} vertical)` : ""}.` + (missing.length ? ` ${missing.length} still missing.` : " All cards in place ✓"));
   tl.invalidate();
   if (missing.length) askForCards(tk, missing); else { $<HTMLDialogElement>("cards-dlg").close(); cardsFor = null; }
 }
 const cardsDir = $<HTMLInputElement>("cardsdir"), cardsFiles = $<HTMLInputElement>("cardsfiles");
-$("cards-folder").onclick = () => cardsDir.click();
-$("cards-files").onclick = () => cardsFiles.click();
+// The inputs live outside the dialog (Safari/Chrome on macOS can drop change events from inputs inside a modal), are reset
+// before every click (picking the same folder twice still fires), and listen on both change + input.
+function pick(inp: HTMLInputElement) { inp.value = ""; inp.click(); }
+$("cards-folder").onclick = () => pick(cardsDir);
+$("cards-files").onclick = () => pick(cardsFiles);
 $("cards-skip").onclick = () => { $<HTMLDialogElement>("cards-dlg").close(); cardsFor = null; };
-for (const inp of [cardsDir, cardsFiles]) inp.onchange = () => { if (inp.files?.length) void addCards([...inp.files]); inp.value = ""; };
+for (const inp of [cardsDir, cardsFiles]) {
+  let last: FileList | null = null;
+  const go = () => {
+    const fl = inp.files; if (!fl?.length || fl === last) return; last = fl;
+    const list = [...fl]; (window as any).__pickLog = { n: list.length, names: list.slice(0, 5).map((f) => f.name) };
+    toast(`Reading ${list.length} file${list.length === 1 ? "" : "s"}…`, true);
+    addCards(list).catch((e) => toast("Couldn't load the cards: " + ((e as Error)?.message || e)));
+  };
+  inp.addEventListener("change", go); inp.addEventListener("input", go);
+}
 (window as any).__addCards = addCards;
 const tplInput = $<HTMLInputElement>("tplfile");
-$("import-tpl").onclick = () => { audio.unlock(); tplInput.click(); };
-tplInput.onchange = () => { if (tplInput.files?.length) void importTemplateFiles([...tplInput.files]); tplInput.value = ""; };
+$("import-tpl").onclick = () => { audio.unlock(); pick(tplInput); };
+tplInput.onchange = () => { if (tplInput.files?.length) importTemplateFiles([...tplInput.files]).catch((e) => toast("Import failed: " + ((e as Error)?.message || e))); };
+// ---- Bundled / folder presets: template + cards straight from the dev server, no pickers ----
+interface PresetInfo { id: string; name: string; source: string; template: string; cards: string[] }
+let presetList: PresetInfo[] = [];
+async function loadPresetList() {
+  for (const u of ["/__presets", "/presets/index.json"]) {
+    try { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) continue; const j = await r.json(); if (Array.isArray(j)) { presetList = j; break; } } catch { /* next */ }
+  }
+  const sel = $<HTMLSelectElement>("preset-sel");
+  sel.innerHTML = `<option value="">🎁 Presets…</option>` + presetList.map((p, i) => `<option value="${i}">${p.name}${p.source === "bundled" ? "" : " (folder)"}</option>`).join("") + `<option value="refresh">↻ Refresh list</option>`;
+}
+async function loadPreset(p: PresetInfo) {
+  toast(`Loading preset "${p.name}"…`, true); status(`Loading preset "${p.name}"…`);
+  const get = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} for ${decodeURIComponent(u.split("/").pop()!)}`); return new File([await r.blob()], decodeURIComponent(u.split("/").pop()!), { type: r.headers.get("content-type") || "" }); };
+  const files: File[] = [await get(p.template)];
+  const cards = await Promise.all(p.cards.map((u) => get(u).catch(() => null)));
+  for (const c of cards) if (c) files.push(c);
+  await importTemplateFiles(files);
+}
+const presetSel = $<HTMLSelectElement>("preset-sel");
+presetSel.onchange = () => {
+  const v = presetSel.value; presetSel.value = ""; audio.unlock();
+  if (v === "refresh") { void loadPresetList().then(() => toast(`${presetList.length} preset(s) found.`, true)); return; }
+  const p = presetList[+v]; if (v === "" || !p) return;
+  loadPreset(p).catch((e) => { const m = `Couldn't load preset "${p.name}": ${(e as Error)?.message || e}`; status(m); toast(m); });
+};
+void loadPresetList();
+(window as any).__loadPreset = (name: string) => { const p = presetList.find((x) => x.name === name); return p ? loadPreset(p) : Promise.reject(new Error("no preset " + name)); };
 (window as any).__importTemplate = (f: File[]) => importTemplateFiles(f);
 // ---- Lock / unlock + editing lyric cards ----
 function showLyricLock() {
@@ -1195,3 +1263,4 @@ tl.onLaneDrag = (dt, done) => {
   if (done) { const sn = laneSnap; laneSnap = null; if (Math.abs(laneDt) > 1e-6) editTake(() => {}, sn); }
 };
 (window as any).__nudgeLyrics = nudgeLyrics;
+(window as any).__cardState = () => ({ tex: lyricTex.size, loose: looseCards.size, missing: (take?.lyrics ?? []).filter((l) => !lyricTex.has(cardKey(l.card))).length, lyrics: take?.lyrics?.length ?? 0, pics: pics.length, picNames: pics.map((p) => p.name || p.def || ""), dlg: $<HTMLDialogElement>("cards-dlg").open, presets: presetList.map((p) => p.name) });
