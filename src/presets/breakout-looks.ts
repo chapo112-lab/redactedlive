@@ -11,7 +11,7 @@
  *    src/lib/project/breakout.ts → break-out shader (driven mode).
  *  - Radial burst on every break-out hit (clip-render.ts) → beat-burst shape 0.
  */
-import { COLOR_CORRECTION, TRIO_TONE, BREAK_OUT, BEAT_BURST } from "./prism-shaders";
+import { COLOR_CORRECTION, TRIO_TONE, BREAK_OUT, BEAT_BURST } from "./mosh-shaders";
 import { compile, target, freeTargets, pass, draw, hex3, type Target } from "../gl";
 import type { Preset } from "./types";
 
@@ -69,13 +69,29 @@ const TINT = {
 export const dbg = { colorSteps: 0, breakouts: 0 };
 (globalThis as any).__prism = dbg;
 
-export const prismRadialStatic: Preset = {
-  id: "prism-radial-static",
-  name: "Prism Radial Static",
-  blurb: "Hue-jumping prism color, radial bursts, hard static break-outs.",
+/** Settings from a redactedMosh build (look-preset fields). */
+export interface BreakoutCfg { level: number; chaos: number; breakout: number; often: number; color: boolean; shake: boolean }
+
+/** Shake on hits: the classic jitter from beat-burst's shaken(), on its own. */
+const SHAKE = `#version 300 es
+precision highp float;
+uniform sampler2D u_texture;
+uniform float u_time;
+uniform float u_power;
+in vec2 v_uv;
+out vec4 outColor;
+void main() {
+  float wob = u_power * (0.008 + 0.62 * 0.03);
+  vec2 uv = v_uv + vec2(sin(u_time * 37.0), cos(u_time * 29.0)) * wob;
+  outColor = texture(u_texture, clamp(uv, 0.001, 0.999));
+}`;
+
+export function makeBreakoutLook(id: string, name: string, blurb: string, cfg: BreakoutCfg): Preset { return {
+  id, name, blurb,
   beatZoom: false,
   create(gl) {
-    const CC = compile(gl, COLOR_CORRECTION), TT = compile(gl, TRIO_TONE), BO = compile(gl, BREAK_OUT), BB = compile(gl, BEAT_BURST);
+    const CC = compile(gl, COLOR_CORRECTION), TT = compile(gl, TRIO_TONE), BO = compile(gl, BREAK_OUT), BB = compile(gl, BEAT_BURST), SK = compile(gl, SHAKE);
+    let shakeEnv = 0;
     let a: Target, b: Target;
     // Prism color state
     let palIndex = 0, palAt = -10, lastStep = -10, prevKey = "", flashTimes: number[] = [];
@@ -88,8 +104,8 @@ export const prismRadialStatic: Preset = {
       render(f) {
         const t = f.time, m = f.mayhem;
         // Calm↔Mayhem around the saved look (45 ≈ level 6, chaos 0.55).
-        const level = clamp(Math.round(2 + m * 8.9), 1, 10), levelMix = (level - 1) / 9;
-        const chaos = clamp(0.55 + (m - 0.45) * 0.7, 0, 1), amount = 0.7, often = 0.6;
+        const level = clamp(Math.round(cfg.level + (m - 0.45) * 8.9), 1, 10), levelMix = (level - 1) / 9;
+        const chaos = clamp(cfg.chaos + (m - 0.45) * 0.7, 0, 1), amount = cfg.breakout, often = cfg.often;
         // --- Prism color hits (live stand-ins for sections / drops / energy jumps) ---
         energyHist.push({ t, v: f.energy });
         while (energyHist.length && energyHist[0]!.t < t - 1) energyHist.shift();
@@ -134,8 +150,16 @@ export const prismRadialStatic: Preset = {
         }
         if (hit && hit.start === t) dbg.breakouts++;
         const live = hit && t < hit.start + hit.seconds ? hit : null;
-        // --- Passes: grade → trio → break-out → radial burst ---
-        pass(gl, CC, f.base.t, a, t);
+        // --- Passes: (shake) → grade → trio → break-out → radial burst ---
+        if (f.beat) shakeEnv = 1;
+        shakeEnv *= Math.exp(-f.dt / 0.12);
+        let src = f.base.t;
+        if (cfg.shake) { pass(gl, SK, src, b, t); gl.uniform1f(SK.u("u_power"), Math.max(shakeEnv, f.burst)); draw(gl); src = b.t; }
+        if (!cfg.color) {
+          if (!live) return src;
+          if (src !== b.t) { pass(gl, SK, src, b, t); gl.uniform1f(SK.u("u_power"), 0); draw(gl); }
+        } else {
+        pass(gl, CC, src, a, t);
         gl.uniform1f(CC.u("u_brightness"), g.brightness); gl.uniform1f(CC.u("u_contrast"), g.contrast);
         gl.uniform1f(CC.u("u_hue"), g.hue); gl.uniform1f(CC.u("u_saturation"), g.saturation);
         draw(gl);
@@ -143,6 +167,8 @@ export const prismRadialStatic: Preset = {
         hex3(gl, TT.u("u_darkColor"), stop.dark); hex3(gl, TT.u("u_midColor"), stop.mid); hex3(gl, TT.u("u_brightColor"), stop.bright);
         gl.uniform1f(TT.u("u_intensity"), g.intensity);
         draw(gl);
+        if (!live) return b.t;
+        }
         if (!live) return b.t;
         const age = clamp((t - live.start) / live.seconds, 0, 1);
         pass(gl, BO, b.t, a, t);
@@ -163,4 +189,14 @@ export const prismRadialStatic: Preset = {
       },
     };
   },
-};
+}; }
+
+export const prismRadialStatic = makeBreakoutLook("prism-radial-static", "Prism Radial Static",
+  "Hue-jumping prism color, radial bursts and hard static break-outs.",
+  { level: 6, chaos: 0.55, breakout: 0.7, often: 0.6, color: true, shake: false });
+export const radialShakeWild = makeBreakoutLook("radial-shake-wild", "Radial Shake Wild",
+  "Shakes on every hit with radial bursts and wild glitch break-outs. No color shift.",
+  { level: 8, chaos: 0.85, breakout: 0.3, often: 0.7, color: false, shake: true });
+export const staticMeltdown = makeBreakoutLook("static-meltdown", "Static Meltdown",
+  "Both favorites stacked: prism color, radial static and shake. The heaviest one.",
+  { level: 8, chaos: 0.85, breakout: 0.8, often: 0.6, color: true, shake: true });

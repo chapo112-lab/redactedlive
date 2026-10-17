@@ -1,11 +1,11 @@
 import { COVER, STATIC } from "./shaders";
 import { AudioEngine } from "./audio";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
-import { PRESETS, type FrameIn } from "./presets";
+import { PRESETS, ICONS, type FrameIn } from "./presets";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("gl");
-const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" })!;
+const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })!;
 if (!gl) document.body.innerHTML = "<p style='padding:20px'>This browser has no WebGL2. Try Chrome.</p>";
 
 const progCover = compile(gl, COVER), progStatic = compile(gl, STATIC);
@@ -33,18 +33,19 @@ function resize() {
 new ResizeObserver(resize).observe(canvas);
 resize();
 
-// ---------- Pictures (preloaded onto the GPU) + live cam ----------
+// ---------- Pictures (preloaded onto the GPU), hold 1–2 ----------
 type Pic = { t: WebGLTexture; w: number; h: number; url: string };
 const pics: Pic[] = [];
-let cur = 0;
-async function addPic(src: Blob | HTMLCanvasElement, url: string) {
+let cur: Pic | null = null;
+let held: Pic[] = [];
+async function makePic(src: Blob | HTMLCanvasElement, url: string): Promise<Pic> {
   const bmp = src instanceof Blob ? await createImageBitmap(src) : src;
   const max = 2048, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   let up: TexImageSource = bmp;
   if (k < 1) { const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height); up = c; }
   const t = tex(gl);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, up);
-  pics.push({ t, w: (up as HTMLCanvasElement).width, h: (up as HTMLCanvasElement).height, url });
+  return { t, w: (up as HTMLCanvasElement).width, h: (up as HTMLCanvasElement).height, url };
 }
 function placeholder() {
   const c = document.createElement("canvas"); c.width = 1280; c.height = 720;
@@ -55,8 +56,8 @@ function placeholder() {
   x.fillText("redacted", 640, 300); x.fillStyle = "#ff2bd6"; x.fillText("LIVE", 640, 450);
   return c;
 }
-const placeholderPic = addPic(placeholder(), "");
-let usingPlaceholder = true;
+let placeholderPic: Pic | null = null;
+void makePic(placeholder(), "").then((p) => (placeholderPic = p));
 
 const AUDIO_EXT = /\.(mp3|wav|wave|m4a|mp4|aac|flac|ogg|oga|opus|aif|aiff|caf|webm)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|heic)$/i;
@@ -65,22 +66,54 @@ const isImage = (f: File) => f.type.startsWith("image/") || IMAGE_EXT.test(f.nam
 async function addFiles(files: FileList | File[]) {
   const list = [...files];
   const imgs = list.filter(isImage), songs = list.filter((f) => isAudio(f) && !isImage(f));
-  if (imgs.length && usingPlaceholder) { await placeholderPic; pics.length = 0; usingPlaceholder = false; cur = 0; }
-  for (const f of imgs) { try { await addPic(f, URL.createObjectURL(f)); } catch { /* unreadable image */ } }
+  for (const f of imgs) { try { pics.push(await makePic(f, URL.createObjectURL(f))); } catch { /* unreadable image */ } }
+  if (!cur && pics.length) cur = pics[0]!;
   if (songs[0]) await startFile(songs[0]);
   renderThumbs();
 }
+/** Pictures in play: the held ones if any, else all. */
+const pool = () => (held.length ? held : pics);
 function renderThumbs() {
-  $("img-count").textContent = usingPlaceholder ? "0" : String(pics.length);
-  $("drop-hint").style.display = usingPlaceholder && !camOn ? "" : "none";
+  $("drop-hint").style.display = pics.length || camOn ? "none" : "";
   const box = $("thumbs"); box.innerHTML = "";
-  if (usingPlaceholder) return;
   pics.forEach((p, i) => {
-    const im = document.createElement("img"); im.src = p.url; im.className = i === cur ? "cur" : "";
-    im.onclick = () => go(i); box.appendChild(im);
+    const d = document.createElement("div");
+    d.className = "thumb" + (p === cur ? " cur" : "") + (held.includes(p) ? " held" : "");
+    d.innerHTML = `<img src="${p.url}" title="Click: hold this one · ⌘/Shift-click: hold two" />${held.includes(p) ? '<span class="pin">📌</span>' : ""}<button class="x" title="Remove">✕</button>`;
+    d.querySelector("img")!.addEventListener("click", (e) => holdClick(p, e.metaKey || e.shiftKey || e.ctrlKey));
+    d.querySelector(".x")!.addEventListener("click", () => removePic(p));
+    d.dataset.i = String(i);
+    box.appendChild(d);
+  });
+  $("clear-pics").style.display = pics.length ? "" : "none";
+}
+function holdClick(p: Pic, add: boolean) {
+  if (held.includes(p) && (held.length === 1 || add)) held = held.filter((x) => x !== p); // release
+  else if (add && held.length) held = [held[held.length - 1]!, p];                       // hold two
+  else held = [p];                                                                         // hold just this one
+  cur = held[0] ?? p;
+  renderThumbs();
+}
+function removePic(p: Pic) {
+  const i = pics.indexOf(p); if (i < 0) return;
+  pics.splice(i, 1); held = held.filter((x) => x !== p);
+  if (cur === p) cur = pics[Math.min(i, pics.length - 1)] ?? null;
+  gl.deleteTexture(p.t); if (p.url) URL.revokeObjectURL(p.url);
+  renderThumbs();
+}
+function clearPics() { for (const p of [...pics]) removePic(p); held = []; cur = null; renderThumbs(); }
+function step(d: number) {
+  const list = pool(); if (!list.length) return;
+  const i = cur ? list.indexOf(cur) : -1;
+  cur = list[((i + d) % list.length + list.length) % list.length]!; markThumbs();
+}
+/** Cheap highlight update (no DOM rebuild, so clicks never land on a stale strip). */
+function markThumbs() {
+  document.querySelectorAll<HTMLElement>("#thumbs .thumb").forEach((d) => {
+    const p = pics[+d.dataset.i!]; d.classList.toggle("cur", p === cur);
   });
 }
-function go(i: number) { if (!pics.length) return; cur = ((i % pics.length) + pics.length) % pics.length; renderThumbs(); }
+function go(i: number) { if (pics[i]) { cur = pics[i]!; renderThumbs(); } }
 
 let camOn = false, camVideo: HTMLVideoElement | null = null, camTex: WebGLTexture | null = null;
 async function toggleCam() {
@@ -102,21 +135,21 @@ const audio = new AudioEngine();
 const status = (s: string) => ($("audio-status").textContent = s);
 const fmt = (s: number) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
 async function startMic() {
-  try { status("🎤 " + (await audio.useMic())); $("mic").classList.add("on"); $("transport").hidden = true; }
+  try { status("🎤 " + (await audio.useMic())); $("mic").classList.add("on"); $("song-name").textContent = "🎤 Live mic"; }
   catch (e) { status("Mic blocked: " + (e as Error).message + ". Load a song instead."); }
 }
 async function startFile(f: File) {
   status("Loading " + f.name + "…");
   try {
     await audio.useFile(f);
-    status("🎵 " + f.name); $("mic").classList.remove("on"); $("transport").hidden = false; syncTransport();
+    status("🎵 " + f.name); $("mic").classList.remove("on"); $("song-name").textContent = f.name.replace(/\.[^.]+$/, ""); syncTransport();
   } catch (e) {
     status(`Couldn't play ${f.name}: ${(e as Error).message || e}. Try mp3, wav or m4a.`);
   }
 }
 const seek = $<HTMLInputElement>("seek");
 function syncTransport() {
-  const el = audio.el; if (!el) return;
+  const el = audio.el; if (!el) { $("play").textContent = "▶"; return; }
   $("play").textContent = el.paused ? "▶" : "⏸";
   if (!seeking && isFinite(el.duration)) seek.value = String((el.currentTime / el.duration) * 1000);
   $("time").textContent = `${fmt(el.currentTime)} / ${fmt(el.duration)}`;
@@ -125,13 +158,15 @@ let seeking = false;
 seek.oninput = () => { seeking = true; const el = audio.el; if (el && isFinite(el.duration)) el.currentTime = (+seek.value / 1000) * el.duration; };
 seek.onchange = () => { seeking = false; };
 const togglePlay = () => { const el = audio.el; if (!el) return; el.paused ? void el.play() : el.pause(); syncTransport(); };
-$("play").onclick = togglePlay;
+$("play").onclick = () => { if (!audio.el) songInput.click(); else togglePlay(); };
+$("stop").onclick = () => { const el = audio.el; if (!el) return; el.pause(); el.currentTime = 0; syncTransport(); };
 setInterval(syncTransport, 250);
 
 let latest = audio.read(0), pendingBeat = false, pendingHi = false;
 setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; if (f.beat) pendingBeat = true; if (f.hiHit) pendingHi = true; }, 8);
 
 // ---------- Look state ----------
+let frozen = false;
 let mayhem = 0.45, beatCycle = true, beatsSinceSwap = 0, beatIndex = 0;
 let staticAmt = 0.5, staticOn = false, crackle = 0, buzz = 0, sBurst = 0, hiS = 0;
 let hit = 0, burst = 0, burstFired = false, bassS = 0, energyS = 0, zoom = 1;
@@ -139,7 +174,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const swapEvery = (m: number) => (m < 0.2 ? 8 : m < 0.5 ? 4 : m < 0.8 ? 2 : 1);
 
 // ---------- Frame loop ----------
-const stats = { preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
+const stats = { frozen: false, held: 0, pics: 0, preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
 (window as any).__live = stats;
 let last = performance.now(), fpsT = last, fpsN = 0;
 const t0 = performance.now();
@@ -155,7 +190,7 @@ function frame(nowMs: number) {
     hit = 1; beatIndex++;
     if (preset.beatZoom) zoom = 1 + 0.015 + 0.04 * mayhem;
     stats.beats++; $("beatdot").classList.add("on"); setTimeout(() => $("beatdot").classList.remove("on"), 80);
-    if (beatCycle && !camOn && pics.length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; go(cur + 1); stats.swaps++; }
+    if (beatCycle && !camOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
   }
   hiS = lerp(hiS, a.hi, 0.3);
   if (a.hiHit) { crackle = 1; stats.crackles++; }
@@ -164,7 +199,7 @@ function frame(nowMs: number) {
   sBurst = staticOn ? 1 : sBurst * Math.exp(-dt / 0.3);
   hit *= Math.exp(-dt / 0.16); burst *= Math.exp(-dt / 0.45); zoom = lerp(zoom, 1, 1 - Math.exp(-dt / 0.12));
   const h = Math.min(1, Math.max(hit, burst));
-  Object.assign(stats, { preset: preset.id, staticHi: +Math.max(crackle, hiS * 0.5).toFixed(3), bass: +bassS.toFixed(3), energy: +energyS.toFixed(3), hit: +h.toFixed(3), bpm: a.bpm,
+  Object.assign(stats, { frozen, held: held.length, pics: pics.length, preset: preset.id, staticHi: +Math.max(crackle, hiS * 0.5).toFixed(3), bass: +bassS.toFixed(3), energy: +energyS.toFixed(3), hit: +h.toFixed(3), bpm: a.bpm,
     songTime: audio.el ? +audio.el.currentTime.toFixed(2) : 0, songPaused: audio.el ? audio.el.paused : true });
   $("m-beat").style.width = h * 100 + "%"; $("m-bass").style.width = bassS * 100 + "%"; $("m-energy").style.width = energyS * 100 + "%";
   if (a.bpm) $("bpm").textContent = "BPM ~" + a.bpm;
@@ -175,7 +210,8 @@ function frame(nowMs: number) {
     gl.bindTexture(gl.TEXTURE_2D, camTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, camVideo);
     srcTex = camTex; sw = camVideo.videoWidth; sh = camVideo.videoHeight;
-  } else { const pic = pics[cur]; if (!pic) return; srcTex = pic.t; sw = pic.w; sh = pic.h; }
+  } else { const pic = cur ?? placeholderPic; if (!pic) return; srcTex = pic.t; sw = pic.w; sh = pic.h; }
+  if (frozen) return;
   const time = (nowMs - t0) / 1000;
   gl.viewport(0, 0, W, H);
   pass(gl, progCover, srcTex, base, time);
@@ -193,27 +229,59 @@ function frame(nowMs: number) {
 }
 requestAnimationFrame(frame);
 
-// ---------- Preset picker ----------
-const pbox = $("presets");
-PRESETS.forEach((p, i) => {
-  const b = document.createElement("button"); b.className = "pad preset"; b.id = "preset-" + p.id;
-  b.innerHTML = `${p.name}<kbd>⇧${i + 1}</kbd>`; b.title = p.blurb; b.onclick = () => setPreset(i); pbox.appendChild(b);
-});
+// ---------- Preset board (👍 keep / 👎 hide in localStorage) ----------
+const VOTES_KEY = "redactedlive.votes";
+let votes: Record<string, "keep" | "hide"> = {};
+try { votes = JSON.parse(localStorage.getItem(VOTES_KEY) || "{}"); } catch { votes = {}; }
+let showHidden = false;
+function vote(id: string, v: "keep" | "hide") {
+  if (votes[id] === v) delete votes[id]; else votes[id] = v;
+  localStorage.setItem(VOTES_KEY, JSON.stringify(votes));
+  if (v === "hide" && votes[id] === "hide" && PRESETS[presetIdx]!.id === id) {
+    const next = PRESETS.findIndex((p) => votes[p.id] !== "hide"); if (next >= 0) setPreset(next);
+  }
+  renderBoard();
+}
+function renderBoard() {
+  const board = $("board"); board.innerHTML = "";
+  // Kept ones first, then the rest in list order.
+  const order = PRESETS.map((p, i) => ({ p, i })).sort((x, y) => Number(votes[y.p.id] === "keep") - Number(votes[x.p.id] === "keep"));
+  let hiddenCount = 0;
+  for (const { p, i } of order) {
+    const hidden = votes[p.id] === "hide"; if (hidden) hiddenCount++;
+    if (hidden && !showHidden) continue;
+    const ic = ICONS[p.id] ?? { emoji: "✨", a: "#2b5cff", b: "#ff2bd6" };
+    const t = document.createElement("div");
+    t.className = "tile" + (i === presetIdx ? " on" : "") + (votes[p.id] === "keep" ? " kept" : "") + (hidden ? " hidden-tile" : "");
+    t.id = "preset-" + p.id; t.title = p.blurb;
+    t.style.setProperty("--a", ic.a); t.style.setProperty("--b", ic.b);
+    t.innerHTML = `<div class="art"><span>${ic.emoji}</span></div><div class="name">${p.name}</div>
+      <div class="votes"><button class="keep" title="Keep">👍</button><button class="hide" title="${hidden ? "Unhide" : "Hide"}">${hidden ? "↩" : "👎"}</button></div>`;
+    t.addEventListener("click", () => setPreset(i));
+    t.querySelector(".keep")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "keep"); });
+    t.querySelector(".hide")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "hide"); });
+    board.appendChild(t);
+  }
+  const link = $("show-hidden");
+  link.textContent = hiddenCount ? (showHidden ? "Hide the hidden ones" : `Show hidden (${hiddenCount})`) : "";
+}
+$("show-hidden").addEventListener("click", (e) => { e.preventDefault(); showHidden = !showHidden; renderBoard(); });
 function setPreset(i: number) {
   presetIdx = ((i % PRESETS.length) + PRESETS.length) % PRESETS.length;
-  PRESETS.forEach((p, j) => $("preset-" + p.id).classList.toggle("on", j === presetIdx));
-  $("preset-blurb").textContent = PRESETS[presetIdx]!.blurb;
   $("brand-preset").textContent = PRESETS[presetIdx]!.name;
   const u = new URL(location.href); u.searchParams.set("preset", PRESETS[presetIdx]!.id); history.replaceState(null, "", u);
+  renderBoard();
 }
 setPreset(presetIdx);
+(window as any).__setPreset = (id: string) => setPreset(PRESETS.findIndex((p) => p.id === id));
+(window as any).__presetIds = PRESETS.map((p) => p.id);
 
 // ---------- Controls ----------
 const flash = (id: string) => { const b = $(id); b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 120); };
 const actions: Record<string, () => void> = {
-  prev: () => { go(cur - 1); flash("pad-prev"); },
-  next: () => { go(cur + 1); flash("pad-next"); },
-  shuffle: () => { if (pics.length > 1) { let i = cur; while (i === cur) i = Math.floor(Math.random() * pics.length); go(i); } flash("pad-shuffle"); },
+  prev: () => { step(-1); flash("pad-prev"); },
+  next: () => { step(1); flash("pad-next"); },
+  shuffle: () => { const l = pool(); if (l.length > 1) { let p = cur; while (p === cur) p = l[Math.floor(Math.random() * l.length)]!; cur = p; renderThumbs(); } flash("pad-shuffle"); },
   burst: () => { burst = 1; burstFired = true; if (PRESETS[presetIdx]!.beatZoom) zoom = 1.06; flash("pad-burst"); },
   cycle: () => { beatCycle = !beatCycle; $("pad-cycle").classList.toggle("on", beatCycle); },
   static: () => { staticOn = !staticOn; $("pad-static").classList.toggle("on", staticOn); },
@@ -229,6 +297,9 @@ $("load-song").onclick = () => songInput.click();
 songInput.onchange = () => { const f = songInput.files?.[0]; if (f) void startFile(f); songInput.value = ""; };
 const imgInput = $<HTMLInputElement>("imgfile");
 $("add-pics").onclick = () => imgInput.click();
+$("clear-pics").onclick = clearPics;
+const toggleFreeze = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); $("frozen").hidden = !frozen; };
+$("freeze").onclick = toggleFreeze;
 imgInput.onchange = () => { if (imgInput.files) void addFiles(imgInput.files); imgInput.value = ""; };
 const st = $<HTMLInputElement>("static");
 st.oninput = () => { staticAmt = +st.value / 100; $("static-val").textContent = st.value; };
@@ -243,9 +314,9 @@ addEventListener("keydown", (e) => {
   else if (k === "arrowright") actions.next!(); else if (k === "arrowleft") actions.prev!();
   else if (k === "s") actions.shuffle!(); else if (k === "c") actions.cycle!(); else if (k === "f") actions.full!();
   else if (k === "z") actions.static!(); else if (k === "v") actions.cam!(); else if (k === "p") setPreset(presetIdx + 1);
-  else if (k === "k") togglePlay(); else if (k === "l") songInput.click();
+  else if (k === "k") togglePlay(); else if (k === "x") toggleFreeze(); else if (k === "l") songInput.click();
   else if (k === "m") startMic();
-  else if (/^[1-9]$/.test(k)) go(+k - 1);
+  else if (/^[1-9]$/.test(k)) { const p = pics[+k - 1]; if (p) holdClick(p, false); }
   else if (k === "arrowup" || k === "arrowdown") { mh.value = String(+mh.value + (k === "arrowup" ? 5 : -5)); mh.oninput!(new Event("input")); }
 });
 const stage = $("stage");
@@ -253,3 +324,4 @@ document.body.addEventListener("dragover", (e) => { e.preventDefault(); if (e.da
 document.body.addEventListener("dragleave", () => stage.classList.remove("drag"));
 document.body.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drag"); if (e.dataTransfer?.files?.length) void addFiles(e.dataTransfer.files); });
 (window as any).__addFiles = addFiles;
+renderThumbs();

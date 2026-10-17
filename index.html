@@ -3,79 +3,75 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>redactedLive · Ghost Peel</title>
+<title>redactedLive</title>
 <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
 <div id="app">
-  <section id="stage">
-    <canvas id="gl"></canvas>
-    <div id="drop-hint">Drag pictures here<br /><small>then hit 🎤 Mic or drop a song</small></div>
-    <div id="hud"><span id="fps">— fps</span><span id="beatdot"></span></div>
-  </section>
+  <main id="left">
+    <section id="stage">
+      <canvas id="gl"></canvas>
+      <div id="drop-hint">Drag pictures or a song here</div>
+      <div id="hud"><span id="fps">— fps</span><span id="beatdot"></span><span id="frozen" hidden>❄ frozen</span></div>
+    </section>
+
+    <section id="player" class="card">
+      <button id="play" class="big" title="Play / pause (K)">▶</button>
+      <button id="stop" class="big" title="Stop">⏹</button>
+      <div id="song-info">
+        <div id="song-name">No song loaded</div>
+        <div id="seek-row"><input id="seek" type="range" min="0" max="1000" value="0" /><span id="time">0:00 / 0:00</span></div>
+      </div>
+      <button id="load-song">🎵 Load song</button>
+      <button id="freeze" title="Freeze the visuals (X)">❄ Freeze</button>
+      <input id="audiofile" class="vh" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" />
+    </section>
+
+    <section id="strip" class="card">
+      <div id="thumbs"></div>
+      <div id="strip-tools">
+        <button id="add-pics">＋ Add pictures</button>
+        <button id="clear-pics" class="ghost">Clear all</button>
+        <span id="hold-hint" class="dim">Click a picture to hold it. ⌘/Shift-click a 2nd to swap between two.</span>
+      </div>
+      <input id="imgfile" class="vh" type="file" accept="image/*" multiple />
+    </section>
+  </main>
+
   <aside id="panel">
-    <header class="card brand"><b>redacted<span>LIVE</span></b><small id="brand-preset">Ghost Peel</small></header>
+    <header class="brand"><b>redacted<span>LIVE</span></b><small id="brand-preset"></small></header>
+    <div id="board"></div>
+    <div id="board-foot"><a href="#" id="show-hidden"></a></div>
 
-    <div class="card">
-      <h3>Preset</h3>
-      <div id="presets" class="pads"></div>
-      <div id="preset-blurb" class="dim small"></div>
-    </div>
-
-    <div class="card">
+    <details id="more" class="card">
+      <summary>More</summary>
       <h3>Sound</h3>
-      <div class="row">
-        <button id="mic" class="primary">🎤 Mic / line-in</button>
-        <button id="load-song">🎵 Load song</button>
-        <input id="audiofile" class="vh" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" />
-      </div>
-      <div id="audio-status" class="dim">No sound yet. Load or drop a song (mp3, wav, m4a, flac, aac).</div>
-      <div id="transport" hidden>
-        <button id="play" title="Play / pause (K)">⏸</button>
-        <input id="seek" type="range" min="0" max="1000" value="0" />
-        <span id="time" class="dim">0:00 / 0:00</span>
-      </div>
+      <button id="mic">🎤 Use mic / line-in</button>
+      <div id="audio-status" class="dim small">No sound yet</div>
       <div class="meters">
         <div class="meter"><span>Beat</span><i id="m-beat"></i></div>
         <div class="meter"><span>Bass</span><i id="m-bass"></i></div>
         <div class="meter"><span>Energy</span><i id="m-energy"></i></div>
       </div>
       <div class="dim small" id="bpm">BPM —</div>
-    </div>
-
-    <div class="card">
       <h3>Calm ↔ Mayhem</h3>
       <input id="mayhem" type="range" min="0" max="100" value="45" />
       <div class="scale"><span>Calm</span><b id="mayhem-val">45</b><span>Mayhem</span></div>
-    </div>
-
-    <div class="card">
       <h3>⚡ Static</h3>
       <input id="static" type="range" min="0" max="100" value="50" />
       <div class="scale"><span>Off</span><b id="static-val">50</b><span>Buzzy</span></div>
-    </div>
-
-    <div class="card">
       <h3>Pads</h3>
       <div class="pads">
+        <button class="pad hot" id="pad-burst">⚡ Burst<kbd>Space</kbd></button>
+        <button class="pad" id="pad-static">Static burst<kbd>Z</kbd></button>
         <button class="pad" id="pad-prev">◀ Prev<kbd>←</kbd></button>
         <button class="pad" id="pad-next">Next ▶<kbd>→</kbd></button>
         <button class="pad" id="pad-shuffle">🎲 Shuffle<kbd>S</kbd></button>
-        <button class="pad hot" id="pad-burst">⚡ Peel burst<kbd>Space</kbd></button>
         <button class="pad" id="pad-cycle">🔁 Beat cycle<kbd>C</kbd></button>
-        <button class="pad" id="pad-static">⚡ Static burst<kbd>Z</kbd></button>
         <button class="pad" id="pad-cam">📷 Live cam<kbd>V</kbd></button>
         <button class="pad" id="pad-full">⛶ Fullscreen<kbd>F</kbd></button>
       </div>
-    </div>
-
-    <div class="card">
-      <h3>Pictures <small id="img-count">0</small></h3>
-      <button id="add-pics" class="wide">＋ Add pictures</button>
-      <input id="imgfile" class="vh" type="file" accept="image/*" multiple />
-      <div id="thumbs"></div>
-      <div class="dim small">Keys 1–9 jump to a picture.</div>
-    </div>
+    </details>
   </aside>
 </div>
 <script type="module" src="/src/main.ts"></script>

@@ -15,18 +15,30 @@ Opens http://localhost:8798.
 
 ## Use
 Drag pictures onto the stage, then hit 🎤 Mic / line-in (or drop a song file).
-Keys: Space = burst · Shift+1–9 / P = preset · L = load song · K = play/pause · V = live cam · · ←/→ = prev/next · S = shuffle · C = beat cycle on/off · F = fullscreen · Z = static burst on/off · M = mic · 1–9 = jump to picture · ↑/↓ = Calm↔Mayhem.
+Keys: Space = burst · Shift+1–9 / P = preset · L = load song · K = play/pause · X = freeze · V = live cam · · ←/→ = prev/next · S = shuffle · C = beat cycle on/off · F = fullscreen · Z = static burst on/off · M = mic · 1–9 = jump to picture · ↑/↓ = Calm↔Mayhem.
 
-## Presets
-Pick one with the Preset pads, **Shift+1…9**, or **P** to cycle. A link can open one directly: `?preset=prism-radial-static`.
-- **Ghost Peel**: ghosts with Color Peel inside (unchanged from Phase 0).
-- **Prism Radial Static**: redactedMosh's favorite. Hue-jumping prism grade, static break-out hits, and a radial burst on each hit. The color-correction, trio-tone, break-out and beat-burst shaders are copied verbatim from openmosh (`src/presets/prism-shaders.ts`). The timing (palette steps, break-out gate, kinds, power, length) follows `next-wave.ts` and `breakout.ts`, driven by live beats instead of a pre-analysed song.
+## Playground layout
+Big picture, the **player** (▶/⏸, ⏹, seek, song name, 🎵 Load song, ❄ Freeze), the **picture strip** (✕ removes one, Clear all; click a picture to hold just it, ⌘/Shift-click a second to swap between two, click again to let go), and the **preset board**. Sliders, mic, pads and cam live in the **More** drawer.
+
+## Presets (board)
+👍 keeps a preset (it moves to the front), 👎 hides it. Both are saved in this browser, and **Show hidden** brings hidden ones back. Shift+1–9 or P also switch presets, and `?preset=<id>` opens one directly.
+
+| Preset | What it does |
+|---|---|
+| Ghost Peel | Ghost echoes with Color Peel inside; the subject stays clean |
+| Prism Radial Static | Hue-jumping prism color, radial bursts, hard static break-outs |
+| Holo Drift | Slow rainbow echoes that drift and snap back on the beat |
+| Static Phantom | Long trail of grainy ghosts; static only in the ghosts |
+| Neon Echo | Acid neon echoes with hearts bursting inside on beats |
+| Hard Contrast Ghost | Black and white hard-edge ghosts over the full-color picture |
+| Color Peel | Red/blue outlines peel and zap out on every beat |
+| Radial Shake Wild | Shake on every hit plus radial bursts and wild break-outs, no color shift |
+| Static Meltdown | Prism color + radial static + shake; the heaviest |
 
 ### Add a preset (one file)
-1. Copy `src/presets/ghost-peel.ts` to `src/presets/my-look.ts`. Set `id`, `name`, `blurb`, `beatZoom`.
-2. In `create(gl)`, compile your shaders with `compile(gl, FRAG)` and make render targets in `resize`.
-3. `render(f)` gets the picture (`f.base`) plus live audio (`f.beat`, `f.hit`, `f.bass`, `f.energy`, `f.hi`, `f.burst`, `f.mayhem`) and returns the texture to show. The static layer goes on top automatically.
-4. Add one line in `src/presets/index.ts`: import it and add it to `PRESETS`. A pad and a Shift+number key appear automatically.
+1. Make `src/presets/my-look.ts`. Copy `color-peel.ts` for the simplest example, or call `makeGhost(...)` / `makeBreakoutLook(...)` with new settings.
+2. `render(f)` gets the picture (`f.base`) and live audio (`f.beat`, `f.hit`, `f.bass`, `f.energy`, `f.hi`, `f.burst`, `f.mayhem`) and returns the texture to show. The static layer goes on top automatically.
+3. In `src/presets/index.ts`, import it, add it to `PRESETS`, and give it an emoji and two colors in `ICONS`.
 
 ## Songs
 **🎵 Load song** (or drop a file anywhere, or press L): mp3, wav, m4a, aac, flac, ogg, aiff. If the browser can't play a format directly, it is decoded and replayed as WAV. Play/pause (K) and seek bar.
