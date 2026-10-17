@@ -128,3 +128,17 @@ export class HitCursor {
   }
 }
 function lowerBound(a: number[], x: number) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m]! < x) lo = m + 1; else hi = m; } return lo; }
+/**
+ * Beat-cycle steps for a drum: its hits, plus beat-grid beats wherever that drum is silent for
+ * more than 2 beats (riff-only intros, breakdowns, solos), so pictures keep moving on the beat.
+ */
+export function cycleSteps(hits: number[], grid: BeatGrid, duration: number): number[] {
+  const P = grid.period; if (!(P > 0)) return hits;
+  const out: number[] = [], pts = [0, ...hits, duration];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i]!, b = pts[i + 1]!;
+    if (i > 0) out.push(a);
+    if (b - a > 2 * P) { let k = Math.ceil((a + 0.75 * P - grid.offset) / P); for (let t = grid.offset + k * P; t < b - 0.75 * P; t = grid.offset + ++k * P) if (t >= 0) out.push(Math.round(t * 1000) / 1000); }
+  }
+  return out;
+}

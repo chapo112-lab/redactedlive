@@ -124,3 +124,14 @@ test("open slots get seeded random pictures; lyrics shift + hold", () => {
   shiftLyrics(a, 0.25); expect(a.lyrics![0]!.start).toBe(2.25); expect(a.lyrics![0]!.end).toBe(3.25); expect(a.lyricShift).toBe(0.25);
   expect(lyricHold(a.lyrics, 5)!.words).toBe("a"); expect(lyricHold(a.lyrics, 1)).toBeNull();
 });
+
+import { cycleSteps } from "../src/hits";
+test("beat cycle keeps stepping through drum-less gaps (riff intro)", () => {
+  const g = { bpm: 120, offset: 0.1, period: 0.5, perBar: 4 };
+  const kicks = [20, 20.5, 21, 21.5];
+  const s = cycleSteps(kicks, g, 30);
+  expect(s.filter((t) => t < 20).length).toBeGreaterThan(30); // intro has grid steps
+  for (const k of kicks) expect(s).toContain(k);
+  for (let i = 1; i < s.length; i++) expect(s[i]!).toBeGreaterThan(s[i - 1]!);
+  expect(s.filter((t) => t > 20 && t < 21.5).length).toBe(2); // no fill where kicks are dense
+});

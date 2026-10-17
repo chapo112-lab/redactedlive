@@ -1,10 +1,10 @@
 {
   "name": "redactedlive",
   "private": true,
-  "version": "0.9.0",
+  "version": "0.9.1",
   "type": "module",
   "scripts": {
-    "dev": "lsof -ti:4703 | xargs kill -9 2>/dev/null || true; echo; echo \"  ==> Open http://localhost:4703\"; echo; vite --port 4703 --strictPort --host localhost --open",
+    "dev": "bun scripts/free-port.mjs 4703 && vite --port 4703 --strictPort --host localhost --open",
     "build": "tsc --noEmit && vite build",
     "test": "bun test tests",
     "preview": "vite preview --port 4703 --strictPort --host localhost"

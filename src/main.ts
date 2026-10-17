@@ -16,7 +16,7 @@ import { buildTemplate, templateFileName, parseTemplate, songWarnings, templateT
 import { saveCard, loadCard } from "./cardstore";
 import { onsetEnvelope, monoOf, envToB64, envFromB64, findShift } from "./align";
 import { lyricAt, lyricHold, shiftLyrics, stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
-import { barBeat } from "./hits";
+import { barBeat, cycleSteps } from "./hits";
 import { getSeed, setSeed, reroll } from "./rng";
 /** Studio hook: user moves get recorded (or edit the take at the playhead). Bound later. */
 let rec: (type: EvType, v: any) => void = () => {};
@@ -411,6 +411,7 @@ function renderFrame(nowMs: number) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, camVideo);
     srcTex = camTex; sw = camVideo.videoWidth; sh = camVideo.videoHeight;
   } else { const pic = cur ?? placeholderPic; if (!pic) return; srcTex = pic.t; sw = pic.w; sh = pic.h; }
+  { const pl = (window as any).__picLog as any[] | undefined; if (pl) pl.push({ t: songT, off: !!offline, pic: cur ? pics.indexOf(cur) : -1, fw: fwOn, cam: camOn }); }
   if (frozen) return;
   const time = songT >= 0 ? songT : (nowMs - t0) / 1000;
   gl.viewport(0, 0, W, H);
@@ -634,7 +635,14 @@ function applyLook(st: LookState) {
 // ---- Beat cycle on the song clock (same picture at the same moment, every time) ----
 let anchor = { t: 0, pic: 0 };
 const songCycle = () => songMode() && beatCycle && !camOn && !fwOn && pool().length > 1;
-function cycleBeats(): number[] { const h = analysis!.hits; return HIT_MODES.indexOf(hitMode) < 4 ? h[hitMode as Band] : h.kick; }
+const stepCache = new Map<string, number[]>(); let stepFor: Analysis | null = null;
+/** Beat-cycle steps for a hits mode (drum hits + grid beats in drum-less gaps), cached per song. */
+function stepsFor(m: string): number[] {
+  const an = analysis!; if (stepFor !== an) { stepCache.clear(); stepFor = an; }
+  const band = (HIT_MODES.indexOf(m as HitMode) >= 0 && HIT_MODES.indexOf(m as HitMode) < 4 ? m : "kick") as Band;
+  let l = stepCache.get(band); if (!l) { l = cycleSteps(an.hits[band], an.grid, an.duration); stepCache.set(band, l); } return l;
+}
+function cycleBeats(): number[] { return stepsFor(hitMode); }
 function countIn(l: number[], a: number, b: number) { const lb = (x: number) => { let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m]! <= x) lo = m + 1; else hi = m; } return lo; }; return lb(b) - lb(a); }
 function cyclePic(t: number): Pic | null {
   const list = pool(); if (list.length < 2) return null;
@@ -934,7 +942,7 @@ function currentTemplate() {
     presetName: (id) => PRESETS.find((p) => p.id === id)?.name ?? id,
     picNames: pics.map((p, i) => p.name ?? p.def?.split("/").pop() ?? `picture-${i + 1}`),
     ctx: { duration: songDur(), picCount: pics.length, swapEvery,
-      beats: (m) => (HIT_MODES.indexOf(m as HitMode) >= 0 && HIT_MODES.indexOf(m as HitMode) < 4 ? a.hits[m as Band] : a.hits.kick) },
+      beats: (m) => stepsFor(m) },
   });
 }
 (window as any).__template = currentTemplate;
