@@ -541,6 +541,9 @@ mh.oninput = () => { mayhem = +mh.value / 100; $("mayhem-val").textContent = mh.
 addEventListener("keydown", (e) => {
   const tg = e.target as HTMLInputElement;
   if (tg.tagName === "INPUT" && tg.type !== "range") return;
+  if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) { e.preventDefault(); (e.shiftKey || e.key.toLowerCase() === "y") ? redo() : undo(); return; }
+  if ((e.key === "Delete" || e.key === "Backspace") && tl.selected) { e.preventDefault(); deleteSelected(); return; }
+  if (e.key === "Escape" && tl.selected) { tl.selected = null; showSel(); tl.invalidate(); return; }
   const k = e.key.toLowerCase();
   if (e.shiftKey && /^Digit[1-9]$/.test(e.code)) { setPreset(+e.code.slice(5) - 1); return; }
   if (k === " ") { e.preventDefault(); actions.burst!(); }
@@ -649,7 +652,44 @@ rec = (type, v) => {
   });
 };
 /** Every take change goes through here (undo hooks in phase 3). */
-function editTake(fn: () => void) { if (!take) return; fn(); saveTakes(songKey, takes); tl.invalidate(); lastApplied = -1; renderTakes(); }
+function editTake(fn: () => void, snap: string | null = snapTake()) {
+  if (!take) return;
+  if (snap !== null) { undoStack.push(snap); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; }
+  fn(); afterEdit();
+}
+function afterEdit() { if (!take) return; saveTakes(songKey, takes); tl.invalidate(); lastApplied = -1; renderTakes(); showSel(); showUndo(); }
+// ---- Undo / redo: snapshots of the take (tiny JSON, so this is cheap) ----
+const undoStack: string[] = [], redoStack: string[] = [];
+const snapTake = () => (take ? JSON.stringify({ start: take.start, events: take.events, seed: take.seed }) : null);
+function restoreTake(js: string) { const o = JSON.parse(js); take!.start = o.start; take!.events = o.events; take!.seed = o.seed; setSeed(o.seed); if (tl.selected && !take!.events.some((e) => e.id === tl.selected!.id)) tl.selected = null; else if (tl.selected) tl.selected = take!.events.find((e) => e.id === tl.selected!.id)!; }
+function undo() { if (!take || !undoStack.length) return; redoStack.push(snapTake()!); restoreTake(undoStack.pop()!); afterEdit(); status("Undo"); }
+function redo() { if (!take || !redoStack.length) return; undoStack.push(snapTake()!); restoreTake(redoStack.pop()!); afterEdit(); status("Redo"); }
+function showUndo() { $<HTMLButtonElement>("undo").disabled = !undoStack.length; $<HTMLButtonElement>("redo").disabled = !redoStack.length; }
+$("undo").onclick = undo; $("redo").onclick = redo;
+// ---- Selection + event editing ----
+const EV_LABEL: Record<string, string> = { preset: "Look", pic: "Picture", hold: "Hold", burst: "Burst", freeze: "Freeze", static: "Static", mayhem: "Mayhem", cycle: "Beat cycle", bloom: "Bloom", hits: "Hits on" };
+function evText(e: Ev) {
+  const v = e.type === "preset" ? PRESETS.find((p) => p.id === e.v)?.name ?? e.v : e.type === "freeze" || e.type === "static" || e.type === "cycle" || e.type === "bloom" ? (e.v ? "on" : "off") : e.type === "mayhem" ? Math.round(e.v * 100) : e.type === "burst" ? "" : e.type === "hold" ? (e.v as number[]).map((i) => i + 1).join("+") || "release" : e.type === "pic" ? "#" + (e.v + 1) : e.v;
+  return `${EV_LABEL[e.type]} ${v}`.trim();
+}
+function showSel() {
+  const e = tl.selected, box = $("sel-info");
+  if (!e) { box.hidden = true; $("keys-hint").hidden = false; return; }
+  box.hidden = false; $("keys-hint").hidden = true;
+  box.innerHTML = `<b>${evText(e)}</b> at ${analysis ? barBeat(analysis.grid, e.t) + " · " : ""}${timecode(e.t, exportFps)} <span class="dim">← → nudge · Alt beat · Del remove</span> <button id="sel-del" class="ghost">Delete</button>`;
+  $("sel-del").onclick = deleteSelected;
+}
+function deleteSelected() { const e = tl.selected; if (!e || !take) return; editTake(() => { take!.events = take!.events.filter((x) => x.id !== e.id); }); tl.selected = null; showSel(); tl.invalidate(); }
+let dragSnap: string | null = null;
+tl.onSelect = () => showSel();
+tl.onEventDrag = (ev, t, done) => {
+  if (!take) return;
+  if (dragSnap === null) dragSnap = snapTake();
+  ev.t = Math.max(0, t); sortEvents(take.events);
+  if (done) { const sn = dragSnap; dragSnap = null; if (sn !== snapTake()) editTake(() => {}, sn); }
+  else { tl.invalidate(); lastApplied = -1; showSel(); }
+  if (audio.el?.paused) seekTo(ev.t);
+};
 
 function toggleRec() {
   if (recording) return stopRec();
@@ -676,6 +716,7 @@ function newTake() {
 }
 function selectTake(i: number) {
   if (recording) stopRec();
+  undoStack.length = 0; redoStack.length = 0; tl.selected = null; showSel(); showUndo();
   take = i >= 0 ? takes[i] ?? null : null;
   if (take) setSeed(take.seed);
   localStorage.setItem("redactedlive.take." + songKey, String(i));
@@ -714,7 +755,7 @@ function nudge(dir: number, big: boolean, beat: boolean) {
   if (audio.el && !audio.el.paused) audio.el.pause();
   seekTo(nt);
 }
-function moveEvent(ev: Ev, t: number, done: boolean) { if (!take) return; ev.t = Math.max(0, t); sortEvents(take.events); if (done) editTake(() => {}); else { tl.invalidate(); lastApplied = -1; } }
+function moveEvent(ev: Ev, t: number, _done: boolean) { if (!take) return; editTake(() => { ev.t = Math.max(0, t); sortEvents(take!.events); }); if (audio.el?.paused) seekTo(ev.t); }
 
 // ---- Per-frame studio work (cheap: one stateAt fold + overlay draw) ----
 let lastApplied = -1;
@@ -759,7 +800,7 @@ onAnalysis = () => {
   take = takes[ti] ?? null; if (take) setSeed(take.seed);
   loadWork(); renderTakes(); tl.fit(); showTransport();
 };
-renderTakes(); showTransport();
+renderTakes(); showTransport(); showUndo();
 $("zoom-in").onclick = () => tl.zoom(0.5);
 $("zoom-out").onclick = () => tl.zoom(2);
 $("zoom-fit").onclick = () => tl.fit();

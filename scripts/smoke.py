@@ -52,6 +52,24 @@ try:
         pg.screenshot(path="/tmp/rl-snapdrag.png")
         pg.mouse.up(); pg.wait_for_timeout(200)
         w = pg.evaluate("window.__studio().work"); print("work", w); check("work area set", w and w["b"] > w["a"])
+        # edit: select first event, nudge, undo, delete, redo
+        e0 = pg.evaluate("(() => { const s = window.__studio(); window.__tl.selected = s.take.events[0]; window.__tl.onSelect(s.take.events[0]); return s.take.events[0].t })()")
+        pg.keyboard.press("ArrowRight"); pg.wait_for_timeout(100)
+        e1 = pg.evaluate("window.__tl.selected.t"); check("nudge selected event 1 frame", abs(e1 - e0 - 1/30) < 1e-6 or abs(e1 - (round(e0*30)+1)/30) < 1e-6)
+        pg.keyboard.press("Control+z"); pg.wait_for_timeout(100)
+        e2 = pg.evaluate("window.__studio().take.events.find(e => e.id === window.__tl.selected.id).t"); check("undo restores", abs(e2 - e0) < 1e-9)
+        n0 = pg.evaluate("window.__studio().take.events.length"); pg.keyboard.press("Delete"); pg.wait_for_timeout(100)
+        n1 = pg.evaluate("window.__studio().take.events.length"); check("delete event", n1 == n0 - 1)
+        pg.keyboard.press("Control+z"); pg.wait_for_timeout(100); check("undo delete", pg.evaluate("window.__studio().take.events.length") == n0)
+        pg.keyboard.press("Control+Shift+z"); pg.wait_for_timeout(100); check("redo delete", pg.evaluate("window.__studio().take.events.length") == n1)
+        # drag an event on the LOOKS lane with snap
+        ev = pg.evaluate("(() => { const s = window.__studio(); const e = s.take.events.find(e => e.type === 'preset'); return e ? { t: e.t, x: window.__tl.xOf(e.t) } : null })()")
+        if ev:
+            box = pg.locator("#timeline").bounding_box()
+            pg.mouse.move(box["x"] + ev["x"], box["y"] + 138); pg.mouse.down(); pg.mouse.move(box["x"] + ev["x"] + 40, box["y"] + 138, steps=5)
+            pg.screenshot(path="/tmp/rl-eventdrag.png"); pg.mouse.up(); pg.wait_for_timeout(150)
+            moved = pg.evaluate(f"window.__studio().take.events.filter(e => e.type === 'preset').map(e => e.t)")
+            print("preset times after drag", moved); check("event dragged", any(abs(t - ev["t"]) > 0.05 for t in moved))
         # scrub latency
         lat = [pg.evaluate(f"window.__scrubTest({t})") for t in (5, 30, 60, 15)]; print("scrub ms", lat)
         check("scrub fast", max(lat) < 50)

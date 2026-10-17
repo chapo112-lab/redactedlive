@@ -1,7 +1,7 @@
 {
   "name": "redactedlive",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "lsof -ti:4703 | xargs kill -9 2>/dev/null || true; echo; echo \"  ==> Open http://localhost:4703\"; echo; vite --port 4703 --strictPort --host localhost --open",
