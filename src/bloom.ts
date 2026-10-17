@@ -8,7 +8,7 @@
 type Img = CanvasImageSource & { width: number; height: number };
 const MAXD = 0.09;
 interface Cell { x: number; y: number; w: number; h: number }
-interface Shot { img: Img; cell: Cell; age: number; hold: number; fadeIn: number; out: number; depth: number }
+interface Shot { img: Img; cell: Cell; jx: number; jy: number; age: number; hold: number; fadeIn: number; out: number; depth: number }
 type Layout = "corner" | "lower" | "medium" | "half" | "full" | "pair" | "trio";
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -62,7 +62,7 @@ export class Bloom {
   }
   private appear(cell: Cell, beatLen: number, holdBeats: number, img?: Img) {
     const im = img ?? this.nextImg(); if (!im) return;
-    this.shots.push({ img: im, cell, age: 0, hold: beatLen * holdBeats, fadeIn: Math.min(0.6, beatLen * 0.9), out: 0.7, depth: rnd(0.04, MAXD) });
+    this.shots.push({ img: im, cell, jx: rnd(-1, 1), jy: rnd(-1, 1), age: 0, hold: beatLen * holdBeats, fadeIn: Math.min(0.6, beatLen * 0.9), out: 0.7, depth: rnd(0.04, MAXD) });
     if (this.shots.length > 7) this.shots.shift();
     this.stats.appearances++; this.stats.lastSize = +(Math.min(cell.w / this.W, cell.h / this.H)).toFixed(2);
     // Counted against the beat that triggered it (appear() only runs from a beat).
@@ -141,10 +141,11 @@ export class Bloom {
       const alpha = Math.max(0, Math.min(1, tin * 1.4)) * Math.max(0, tout);
       // Toward the viewer: 35% → 100% with ease-out, then a slow drift closer during the hold.
       const scale = (0.35 + 0.65 * tin) * (1 + s.depth * Math.min(1, s.age / (s.fadeIn + s.hold + s.out)));
-      // openmosh fitBox: contain inside the cell at 94%, so the max (with depth drift) still fits.
-      const k = Math.min((s.cell.w * 0.94) / s.img.width, (s.cell.h * 0.94) / s.img.height) * this.sk() / (1 + MAXD);
+      // Cards already carry the Grok Bot Static margins (subject = 0.59 of the card): contain-fit in the cell.
+      const k = Math.min(s.cell.w / s.img.width, s.cell.h / s.img.height) * this.sk() / (1 + MAXD);
       const w = s.img.width * k * scale, h = s.img.height * k * scale;
-      const cx = s.cell.x + s.cell.w / 2, cy = s.cell.y + s.cell.h / 2;
+      // Vary where it sits inside the cell's spare room (same scale, different spot).
+      const cx = s.cell.x + s.cell.w / 2 + s.jx * Math.max(0, s.cell.w - w * (1 + MAXD) / scale) / 2, cy = s.cell.y + s.cell.h / 2 + s.jy * Math.max(0, s.cell.h - h * (1 + MAXD) / scale) / 2;
       const over = Math.max(-(cx - w / 2), -(cy - h / 2), cx + w / 2 - W, cy + h / 2 - H);
       if (over > 0.5) { this.stats.clipped++; this.stats.maxOver = Math.max(this.stats.maxOver, Math.round(over)); }
       c.save(); c.globalAlpha = alpha;

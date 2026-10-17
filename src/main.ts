@@ -1,5 +1,7 @@
 import { COVER, STATIC } from "./shaders";
 import { AudioEngine } from "./audio";
+import { fitCard } from "./fitcard";
+import { wordShapes } from "./wordshapes";
 import { analyzeSong, HitCursor, BANDS, type Band, type HitMap } from "./hits";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
 import { PRESETS, ICONS, STARRED, type FrameIn } from "./presets";
@@ -46,24 +48,40 @@ const modeQ = new URLSearchParams(location.search).get("mode");
 let fwOn = modeQ === "bloom" || modeQ === "fireworks"; // "fireworks" kept as an alias
 let fwTex: WebGLTexture | null = null;
 let packs: Record<string, HTMLImageElement[]> = {};
-let spriteSource = "all";
-function userSprites() { return pics.map((p) => { const im = new Image(); im.src = p.url; return im; }).filter((im) => im.src); }
+let spriteSource = "grokbot-static";
+let words: HTMLCanvasElement[] = [];
+const cardCache = new Map<string, HTMLImageElement | HTMLCanvasElement>();
+/** User pictures, refit to the Grok Bot Static card at load time (cached per picture). */
+function userSprites(onlyMine = false) {
+  return pics.filter((p) => !onlyMine || !p.def).map((p) => {
+    const c = cardCache.get(p.url); if (c) return c;
+    const im = new Image(); im.src = p.url;
+    im.onload = () => { cardCache.set(p.url, p.def?.startsWith("grokbot-static/") ? im : fitCard(im)); refreshSprites(); };
+    return im;
+  });
+}
 function refreshSprites() {
   const P = (k: string) => packs[k] ?? [];
   const isAscii = (im: HTMLImageElement) => /ascii_/.test(im.src);
-  let list: HTMLImageElement[] = [], w: number[] = [];
-  const add = (l: HTMLImageElement[], wt: number | ((im: HTMLImageElement) => number)) => { for (const im of l) { list.push(im); w.push(typeof wt === "number" ? wt : wt(im)); } };
-  if (spriteSource === "all") {
+  type S = HTMLImageElement | HTMLCanvasElement;
+  let list: S[] = [], w: number[] = [];
+  const add = (l: S[], wt: number | ((im: HTMLImageElement) => number)) => { for (const im of l) { list.push(im); w.push(typeof wt === "number" ? wt : wt(im as HTMLImageElement)); } };
+  if (spriteSource === "grokbot-static") { add(P("grokbot-static"), 3); add(P("gb-style"), 2); add(userSprites(true), 3); }
+  else if (spriteSource === "gb-style") add(P("gb-style"), 1);
+  else if (spriteSource === "words") { /* only the words */ }
+  else if (spriteSource === "all") {
     // Favor high-detail art (katakana / ASCII): it shows effects best.
-    add(P("katakana"), 4); add(P("chapo"), (im) => (isAscii(im) ? 3 : 1));
+    add(P("grokbot-static"), 3); add(P("gb-style"), 2); add(P("katakana"), 4); add(P("chapo"), (im) => (isAscii(im) ? 3 : 1));
     add(P("silhouette-white"), 0.6); add(P("silhouette-black"), 0.4); add(userSprites(), 2);
   } else if (spriteSource === "katakana") add(P("katakana"), 1);
   else if (spriteSource === "white") add(P("silhouette-white"), 1);
   else if (spriteSource === "black") add(P("silhouette-black"), 1);
   else if (spriteSource === "chapo") add(P("chapo"), 1);
   else if (spriteSource === "mine") add(userSprites(), 1);
-  if (!list.length) { add(P("katakana"), 1); add(P("chapo"), 1); }
-  fw.sprites = list; fw.weights = w;
+  // Word Shapes: about half of all appearances when words are set.
+  if (words.length) { const tot = w.reduce((a, b) => a + b, 0) || words.length; add(words, tot / words.length); }
+  if (!list.length) { add(P("grokbot-static"), 1); add(P("katakana"), 1); }
+  fw.sprites = list as any; fw.weights = w;
 }
 void loadPacks().then((p) => { packs = p; refreshSprites(); (window as any).__packs = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v.length])); });
 (window as any).__fw = fw.stats;
@@ -146,9 +164,9 @@ function removePic(p: Pic) {
 }
 // ---------- Default pictures (10, high detail) ----------
 const DEFAULTS = [
-  "katakana/kata_kevin_original.webp", "katakana/kata_00_angry.webp", "katakana/kata_01_awe.webp", "katakana/kata_02_crying.webp",
-  "katakana/kata_05_elation.webp", "chapo/ascii_diogenes_neon_tube_1x1.webp", "chapo/ascii_katakana_rainbow_1x1.webp",
-  "chapo/ascii_say_chapo_bubble_1x1.webp", "silhouette-white/emo_awe.webp", "silhouette-black/emo_defiant_shades.webp",
+  "grokbot-static/01_icon_1x1.webp", "grokbot-static/19_ascii_rainbow_1x1.webp", "grokbot-static/14_neon_1x1.webp", "grokbot-static/12_code_rain_16x9.webp",
+  "grokbot-static/17_cosmic_holo_9x16.webp", "grokbot-static/24_glitch_1x1.webp", "grokbot-static/29_plate_black_white_1x1.webp",
+  "grokbot-static/31_plate_neon_magenta_16x9.webp", "grokbot-static/32_plate_neon_lime_1x1.webp", "grokbot-static/33_plate_neon_cyan_9x16.webp",
 ];
 const RM_KEY = "redactedlive.removedDefaults";
 const removedDefaults = new Set<string>((() => { try { return JSON.parse(localStorage.getItem(RM_KEY) || "[]"); } catch { return []; } })());
@@ -463,6 +481,12 @@ $("freeze").onclick = toggleFreeze;
 imgInput.onchange = () => { if (imgInput.files) void addFiles(imgInput.files); imgInput.value = ""; };
 const sm = $<HTMLInputElement>("sizemix");
 sm.oninput = () => { fw.sizeMix = +sm.value / 100; };
+const wordsIn = $<HTMLInputElement>("words");
+wordsIn.value = localStorage.getItem("redactedlive.words") || "";
+const setWords = () => { words = wordShapes(wordsIn.value); localStorage.setItem("redactedlive.words", wordsIn.value); refreshSprites(); };
+wordsIn.oninput = () => { wordsIn.value = wordsIn.value.split(/\s+/).slice(0, 3).join(" ").slice(0, 40); setWords(); };
+if (wordsIn.value) setWords();
+(window as any).__setWords = (t: string) => { wordsIn.value = t; setWords(); return words.length; };
 $("fw-alt").onclick = () => { fw.alternate = !fw.alternate; $("fw-alt").classList.toggle("on", fw.alternate); };
 $<HTMLSelectElement>("fw-src").onchange = (e) => {
   spriteSource = (e.target as HTMLSelectElement).value; refreshSprites();
@@ -494,3 +518,6 @@ document.body.addEventListener("dragleave", () => stage.classList.remove("drag")
 document.body.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drag"); if (e.dataTransfer?.files?.length) void addFiles(e.dataTransfer.files); });
 (window as any).__addFiles = addFiles;
 renderThumbs();
+(window as any).__cards = () => pics.map((p) => { const c = cardCache.get(p.url); return c ? { def: p.def ?? "mine", w: c.width, h: c.height, refit: c instanceof HTMLCanvasElement } : null; });
+(window as any).__words = () => words.length;
+(window as any).__cardsRaw = () => Object.fromEntries([...cardCache].filter(([, c]) => c instanceof HTMLCanvasElement));

@@ -69,3 +69,9 @@ The visual renders inside a phone frame, letterboxed and centered. The 🖥 16:9
 
 ## Hits on
 When a song loads, it's analyzed offline into kick, snare, cymbal and guitar hits. The "Hits on:" button cycles Kick → Snare → Cymbal → Guitar → All → Random and controls what triggers Bloom and preset reactions. The live mic uses the live beat detector.
+
+## Grok Bot Static fit (the standard)
+All packs are refit to Kevin's Grok Bot Static framing: the subject's longest side is 0.59 of the canvas's short side, centered horizontally, with its center at 47% height. Pictures you drop in are refit the same way when they load (full-bleed photos are left as they are). The **Grok Bot Static** pack is the default and makes up the 10 default pictures. **CHAPO/REDACTED (GB style)** holds the CHAPO/REDACTED art restyled onto the GB palettes (plates, code rain, neon grid, cosmic).
+
+## Word Shapes
+More → Bloom → type 1–3 words. They become big letter shapes built from tiny copies of the words, in the GB palette and fit, and bloom on the beat (about half of appearances). Pick "Word Shapes only" to show just the words.

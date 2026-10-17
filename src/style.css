@@ -88,3 +88,4 @@ select{font:inherit;color:var(--ink);background:#05060a;border:1px solid var(--l
 /* Starred presets: pinned first, gold ring + star badge. */
 .tile.starred { box-shadow: 0 0 0 2px #f5c518 inset, 0 0 12px rgba(245, 197, 24, 0.35); position: relative; }
 .tile.starred::after { content: "★"; position: absolute; top: 4px; right: 6px; color: #f5c518; font-size: 14px; text-shadow: 0 0 4px #000; }
+#words{flex:1 1 100%;padding:8px 10px;border-radius:10px;border:1px solid #333;background:#111;color:#fff;font:inherit}
