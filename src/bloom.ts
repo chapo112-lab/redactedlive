@@ -37,6 +37,8 @@ export class Bloom {
   beatTime = -1;              // for tests: when the last beat landed
   stats = { clipped: 0, maxOver: 0, lagsMs: [] as number[], appearances: 0, onBeat: 0, offBeat: 0, abSections: 0, abSwaps: 0, layouts: {} as Record<string, number>, lastSize: 0 };
 
+  /** Back to a clean slate (so exports start the same every time). */
+  reset() { this.shots = []; this.beatN = 0; this.stepEvery = 1; this.lastLayout = ""; this.lastImg = null; this.ab = null; this.swell = 0; this.hue = 0; }
   resize(W: number, H: number) { const k = Math.min(1, 1280 / W); this.canvas.width = Math.round(W * k); this.canvas.height = Math.round(H * k); }
   private get W() { return this.canvas.width; } private get H() { return this.canvas.height; }
   /** Size mix shrinks pictures inside their cell (never grows past it). */
