@@ -3,7 +3,7 @@
  * Beat = spectral flux in the low band above an adaptive threshold (mean + k·std
  * over the last ~1 s), with a refractory gap so one kick fires once.
  */
-export interface AudioFrame { beat: boolean; bass: number; energy: number; flux: number; bpm: number }
+export interface AudioFrame { hi: number; hiHit: boolean; beat: boolean; bass: number; energy: number; flux: number; bpm: number }
 
 export class AudioEngine {
   ctx: AudioContext | null = null;
@@ -17,6 +17,10 @@ export class AudioEngine {
   private lastBeat = -1;
   private beatTimes: number[] = [];
   private bassAvg = 0.2;
+  private hiAvg = 0.05;
+  private prevHi = 0;
+  private hiFluxHist: number[] = [];
+  private lastHi = -1;
   private energyAvg = 0.1;
   beats = 0;
 
@@ -58,7 +62,7 @@ export class AudioEngine {
   }
 
   read(now: number): AudioFrame {
-    const out: AudioFrame = { beat: false, bass: 0, energy: 0, flux: 0, bpm: 0 };
+    const out: AudioFrame = { hi: 0, hiHit: false, beat: false, bass: 0, energy: 0, flux: 0, bpm: 0 };
     const a = this.analyser;
     if (!a || !this.ctx) return out;
     a.getByteFrequencyData(this.freq);
@@ -74,6 +78,18 @@ export class AudioEngine {
       this.prevLow[i] = v;
     }
     bass /= lowEnd - 1;
+    // Highs (5–16 kHz): hats, zaps, sizzle.
+    const h0 = Math.round(5000 / hz), h1 = Math.min(this.freq.length - 1, Math.round(16000 / hz));
+    let hi = 0;
+    for (let i = h0; i < h1; i++) hi += this.freq[i]! / 255;
+    hi /= Math.max(1, h1 - h0);
+    this.hiAvg += (hi - this.hiAvg) * 0.01;
+    out.hi = Math.min(1, hi / Math.max(0.02, this.hiAvg * 1.6));
+    const hf = Math.max(0, hi - this.prevHi); this.prevHi = hi;
+    const hh = this.hiFluxHist; hh.push(hf); if (hh.length > 60) hh.shift();
+    const hm = hh.reduce((s, x) => s + x, 0) / hh.length;
+    const hs = Math.sqrt(hh.reduce((s, x) => s + (x - hm) ** 2, 0) / hh.length);
+    if (hh.length > 20 && hf > hm + 1.6 * hs && hf > 0.01 && now - this.lastHi > 0.06) { out.hiHit = true; this.lastHi = now; }
     let rms = 0;
     for (let i = 0; i < this.time.length; i++) rms += this.time[i]! * this.time[i]!;
     rms = Math.sqrt(rms / this.time.length);

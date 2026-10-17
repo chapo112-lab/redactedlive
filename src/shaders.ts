@@ -180,3 +180,63 @@ void main() {
 }`;
 
 export const BLIT = H + `void main() { outColor = texture(u_texture, v_uv); }`;
+
+/**
+ * Buzzy static: fine grain, horizontal scan buzz, bass hum shimmer, beat buzz
+ * flash and tiny electric zap crackles driven by hi-hat / sizzle energy.
+ * One pass with fixed cost (~10 texture-free hashes per pixel, 1 texture read
+ * + 2 for the buzz offset), so it stays 60 fps friendly.
+ */
+export const STATIC = H + `
+uniform float u_amt;   // 0..1 static amount (slider × Calm↔Mayhem)
+uniform float u_hi;    // 0..1 high-frequency crackle energy
+uniform float u_beat;  // 0..1 beat buzz flash envelope
+uniform float u_bass;  // 0..1 low hum
+uniform float u_burst; // 0..1 Z pad burst
+float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  vec2 res = vec2(textureSize(u_texture, 0));
+  vec2 px = v_uv * res;
+  float amt = clamp(u_amt + u_burst * 0.8, 0.0, 1.5);
+  float fr = floor(u_time * 30.0);
+  // Scan buzz: a few thin rows per frame jitter sideways a hair and brighten.
+  float row = floor(px.y / 2.0);
+  float rowN = h1(vec2(row, fr));
+  float buzzRow = step(1.0 - (0.015 + 0.05 * u_beat + 0.06 * u_burst) * amt, rowN);
+  float hum = sin(px.y * 0.35 + u_time * 50.0) * u_bass * amt;
+  float xoff = (buzzRow * (rowN - 0.5) * 14.0 + hum * 1.2) / res.x;
+  vec3 c = texture(u_texture, v_uv + vec2(xoff, 0.0)).rgb;
+  // Buzzed rows split colour slightly, like an electric fringe.
+  if (buzzRow > 0.5) {
+    c.r = texture(u_texture, v_uv + vec2(xoff + 2.0 / res.x, 0.0)).r;
+    c += vec3(0.55, 0.8, 1.0) * 0.12 * amt;
+  }
+  // Fine grain (a sizzle that thickens with highs).
+  float g = h1(floor(px) + vec2(fr * 1.7, fr * 3.1)) - 0.5;
+  c += g * (0.05 + 0.07 * u_hi + 0.06 * u_burst) * amt;
+  // Faint scanlines + bass hum shimmer.
+  c *= 1.0 - 0.06 * amt * step(0.5, fract(px.y * 0.5));
+  c += vec3(0.3, 0.5, 1.0) * hum * 0.035;
+  // Beat buzz flash: a quick cool lift.
+  c += vec3(0.75, 0.88, 1.0) * u_beat * u_beat * 0.1 * amt;
+  // Zap crackles: tiny jagged sparks in random cells, more with highs.
+  vec2 cellSz = vec2(64.0, 40.0);
+  vec2 cell = floor(px / cellSz);
+  float zf = floor(u_time * 24.0);
+  float chance = (u_hi * 0.09 + u_burst * 0.2 + 0.004) * amt;
+  if (h1(cell + vec2(zf * 0.37, zf)) < chance) {
+    vec2 q = fract(px / cellSz);
+    float len = 0.35 + 0.5 * h1(cell + zf + 3.0);
+    float x0 = 0.5 - len * 0.5;
+    if (q.x > x0 && q.x < x0 + len) {
+      float seg = floor(q.x * 9.0);
+      float y = 0.5 + (h1(vec2(seg, zf) + cell) - 0.5) * 0.5;
+      float y2 = 0.5 + (h1(vec2(seg + 1.0, zf) + cell) - 0.5) * 0.5;
+      float yy = mix(y, y2, fract(q.x * 9.0));
+      float d = abs(q.y - yy) * cellSz.y;
+      float core = smoothstep(1.2, 0.0, d), glow = smoothstep(5.0, 0.0, d) * 0.35;
+      c += vec3(0.7, 0.9, 1.0) * (core + glow) * (0.6 + 0.4 * u_hi);
+    }
+  }
+  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;

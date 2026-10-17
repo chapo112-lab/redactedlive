@@ -1,4 +1,4 @@
-import { VERT, COVER, PEEL, GHOST, BLIT } from "./shaders";
+import { VERT, COVER, PEEL, GHOST, BLIT, STATIC } from "./shaders";
 import { AudioEngine } from "./audio";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -22,7 +22,7 @@ function compile(frag: string) {
   const u: Record<string, WebGLUniformLocation | null> = {};
   return { p, u: (n: string) => (n in u ? u[n] : (u[n] = gl.getUniformLocation(p, n))) };
 }
-const progCover = compile(COVER), progPeel = compile(PEEL), progGhost = compile(GHOST), progBlit = compile(BLIT);
+const progCover = compile(COVER), progPeel = compile(PEEL), progGhost = compile(GHOST), progBlit = compile(BLIT), progStatic = compile(STATIC);
 const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
 const vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -113,11 +113,12 @@ async function startFile(f: File) {
 }
 
 // Audio is analysed on its own ~125 Hz clock, so a slow frame never swallows a kick.
-let latest = audio.read(0), pendingBeat = false;
-setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; if (f.beat) pendingBeat = true; }, 8);
+let latest = audio.read(0), pendingBeat = false, pendingHi = false;
+setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; if (f.beat) pendingBeat = true; if (f.hiHit) pendingHi = true; }, 8);
 
 // ---------- Look state ----------
 let mayhem = 0.45, beatCycle = true, beatsPerSwap = 4, beatsSinceSwap = 0;
+let staticAmt = 0.5, staticOn = false, crackle = 0, buzz = 0, sBurst = 0, hiS = 0;
 let hit = 0, burst = 0, bassS = 0, energyS = 0, zoom = 1, angleJitter = 0;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 function look(m: number) {
@@ -133,7 +134,7 @@ function look(m: number) {
 }
 
 // ---------- Frame loop ----------
-const stats = { fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0 };
+const stats = { crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0 };
 (window as any).__live = stats;
 let last = performance.now(), fpsT = last, fpsN = 0;
 const t0 = performance.now();
@@ -142,7 +143,7 @@ function frame(nowMs: number) {
   const now = nowMs / 1000, dt = Math.min(0.1, (nowMs - last) / 1000); last = nowMs;
   fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = stats.fps + " fps"; }
   stats.frames++;
-  const a = { ...latest, beat: pendingBeat }; pendingBeat = false;
+  const a = { ...latest, beat: pendingBeat, hiHit: pendingHi }; pendingBeat = false; pendingHi = false;
   const L = look(mayhem);
   bassS = lerp(bassS, a.bass, 0.35); energyS = lerp(energyS, a.energy, 0.25);
   if (a.beat) {
@@ -150,9 +151,14 @@ function frame(nowMs: number) {
     stats.beats++; $("beatdot").classList.add("on"); setTimeout(() => $("beatdot").classList.remove("on"), 80);
     if (beatCycle && pics.length > 1 && ++beatsSinceSwap >= L.swapEvery) { beatsSinceSwap = 0; go(cur + 1); stats.swaps++; }
   }
+  hiS = lerp(hiS, a.hi, 0.3);
+  if (a.hiHit) { crackle = 1; stats.crackles++; }
+  if (a.beat) buzz = 1;
+  crackle *= Math.exp(-dt / 0.09); buzz *= Math.exp(-dt / 0.08);
+  sBurst = staticOn ? 1 : sBurst * Math.exp(-dt / 0.3);
   hit *= Math.exp(-dt / 0.16); burst *= Math.exp(-dt / 0.45); zoom = lerp(zoom, 1, 1 - Math.exp(-dt / 0.12));
   const h = Math.min(1, Math.max(hit, burst));
-  Object.assign(stats, { bass: +bassS.toFixed(3), energy: +energyS.toFixed(3), hit: +h.toFixed(3), bpm: a.bpm });
+  Object.assign(stats, { staticHi: +Math.max(crackle, hiS * 0.5).toFixed(3), bass: +bassS.toFixed(3), energy: +energyS.toFixed(3), hit: +h.toFixed(3), bpm: a.bpm });
   $("m-beat").style.width = h * 100 + "%"; $("m-bass").style.width = bassS * 100 + "%"; $("m-energy").style.width = energyS * 100 + "%";
   if (a.bpm) $("bpm").textContent = "BPM ~" + a.bpm;
 
@@ -188,10 +194,13 @@ function frame(nowMs: number) {
   set("u_static", L.static * (0.5 + energyS) + 0.15 * burst); set("u_chroma", L.chroma * (1 + h));
   set("u_opacity", L.opacity); set("u_hit", h); set("u_intensity", Math.min(1, 0.55 + 0.45 * bassS + 0.3 * burst));
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  // 4) to screen
-  gl.useProgram(progBlit.p); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  // 4) Buzzy static → screen (slider scaled by Calm↔Mayhem)
+  const S = progStatic; gl.useProgram(S.p); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, next.t);
-  gl.uniform1i(progBlit.u("u_texture"), 0); gl.uniform1f(progBlit.u("u_flipY"), 1);
+  gl.uniform1i(S.u("u_texture"), 0); gl.uniform1f(S.u("u_flipY"), 1); gl.uniform1f(S.u("u_time"), time);
+  gl.uniform1f(S.u("u_amt"), staticAmt * lerp(0.45, 1.25, mayhem));
+  gl.uniform1f(S.u("u_hi"), Math.min(1, Math.max(crackle, hiS * 0.5)));
+  gl.uniform1f(S.u("u_beat"), buzz); gl.uniform1f(S.u("u_bass"), bassS * bassS); gl.uniform1f(S.u("u_burst"), sBurst);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 requestAnimationFrame(frame);
@@ -204,6 +213,7 @@ const actions: Record<string, () => void> = {
   shuffle: () => { if (pics.length > 1) { let i = cur; while (i === cur) i = Math.floor(Math.random() * pics.length); go(i); } flash("pad-shuffle"); },
   burst: () => { burst = 1; zoom = 1.06; flash("pad-burst"); },
   cycle: () => { beatCycle = !beatCycle; $("pad-cycle").classList.toggle("on", beatCycle); },
+  static: () => { staticOn = !staticOn; $("pad-static").classList.toggle("on", staticOn); },
   full: () => { const s = $("stage"); document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen(); },
 };
 (window as any).__actions = actions;
@@ -212,6 +222,8 @@ for (const k of Object.keys(actions)) $("pad-" + k).addEventListener("click", ac
 $("mic").onclick = startMic;
 $<HTMLInputElement>("audiofile").onchange = (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) startFile(f); };
 $<HTMLInputElement>("imgfile").onchange = (e) => { const f = (e.target as HTMLInputElement).files; if (f) addFiles(f); };
+const st = $<HTMLInputElement>("static");
+st.oninput = () => { staticAmt = +st.value / 100; $("static-val").textContent = st.value; };
 const mh = $<HTMLInputElement>("mayhem");
 mh.oninput = () => { mayhem = +mh.value / 100; $("mayhem-val").textContent = mh.value; };
 addEventListener("keydown", (e) => {
@@ -219,7 +231,7 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); actions.burst!(); }
   else if (k === "arrowright") actions.next!(); else if (k === "arrowleft") actions.prev!();
-  else if (k === "s") actions.shuffle!(); else if (k === "c") actions.cycle!(); else if (k === "f") actions.full!();
+  else if (k === "s") actions.shuffle!(); else if (k === "c") actions.cycle!(); else if (k === "f") actions.full!(); else if (k === "z") actions.static!();
   else if (k === "m") startMic();
   else if (/^[1-9]$/.test(k)) go(+k - 1);
   else if (k === "arrowup" || k === "arrowdown") { mh.value = String(+mh.value + (k === "arrowup" ? 5 : -5)); mh.oninput!(new Event("input")); }

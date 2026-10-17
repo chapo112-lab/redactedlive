@@ -15,7 +15,7 @@ Opens http://localhost:8798.
 
 ## Use
 Drag pictures onto the stage, then hit 🎤 Mic / line-in (or drop a song file).
-Keys: Space = peel burst · ←/→ = prev/next · S = shuffle · C = beat cycle on/off · F = fullscreen · M = mic · 1–9 = jump to picture · ↑/↓ = Calm↔Mayhem.
+Keys: Space = peel burst · ←/→ = prev/next · S = shuffle · C = beat cycle on/off · F = fullscreen · Z = static burst on/off · M = mic · 1–9 = jump to picture · ↑/↓ = Calm↔Mayhem.
 
 ## How it works
 - `src/audio.ts`: Web Audio analyser on its own ~125 Hz clock. Bass = 20–150 Hz level, energy = RMS (both auto-levelled), beat = low-band spectral flux above mean + 1.4σ with a 260 ms gap. BPM from median beat gap.
