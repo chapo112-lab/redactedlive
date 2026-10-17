@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>redactedLive · Ghost Peel</title>
+<link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+<div id="app">
+  <section id="stage">
+    <canvas id="gl"></canvas>
+    <div id="drop-hint">Drag pictures here<br /><small>then hit 🎤 Mic or drop a song</small></div>
+    <div id="hud"><span id="fps">— fps</span><span id="beatdot"></span></div>
+  </section>
+  <aside id="panel">
+    <header class="card brand"><b>redacted<span>LIVE</span></b><small>Ghost Peel · Phase 0</small></header>
+
+    <div class="card">
+      <h3>Sound</h3>
+      <div class="row">
+        <button id="mic" class="primary">🎤 Mic / line-in</button>
+        <label class="btn" for="audiofile">🎵 Song file</label>
+        <input id="audiofile" type="file" accept="audio/*" hidden />
+      </div>
+      <div id="audio-status" class="dim">No sound yet</div>
+      <div class="meters">
+        <div class="meter"><span>Beat</span><i id="m-beat"></i></div>
+        <div class="meter"><span>Bass</span><i id="m-bass"></i></div>
+        <div class="meter"><span>Energy</span><i id="m-energy"></i></div>
+      </div>
+      <div class="dim small" id="bpm">BPM —</div>
+    </div>
+
+    <div class="card">
+      <h3>Calm ↔ Mayhem</h3>
+      <input id="mayhem" type="range" min="0" max="100" value="45" />
+      <div class="scale"><span>Calm</span><b id="mayhem-val">45</b><span>Mayhem</span></div>
+    </div>
+
+    <div class="card">
+      <h3>Pads</h3>
+      <div class="pads">
+        <button class="pad" id="pad-prev">◀ Prev<kbd>←</kbd></button>
+        <button class="pad" id="pad-next">Next ▶<kbd>→</kbd></button>
+        <button class="pad" id="pad-shuffle">🎲 Shuffle<kbd>S</kbd></button>
+        <button class="pad hot" id="pad-burst">⚡ Peel burst<kbd>Space</kbd></button>
+        <button class="pad" id="pad-cycle">🔁 Beat cycle<kbd>C</kbd></button>
+        <button class="pad" id="pad-full">⛶ Fullscreen<kbd>F</kbd></button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Pictures <small id="img-count">0</small></h3>
+      <label class="btn wide" for="imgfile">＋ Add pictures</label>
+      <input id="imgfile" type="file" accept="image/*" multiple hidden />
+      <div id="thumbs"></div>
+      <div class="dim small">Keys 1–9 jump to a picture.</div>
+    </div>
+  </aside>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
