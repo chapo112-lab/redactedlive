@@ -1,0 +1,91 @@
+/**
+ * Offline drum separation: decode the song, split it into four filtered bands
+ * (kick, snare, cymbal, guitar/mid swells) in one OfflineAudioContext render,
+ * then find onsets in each band (energy flux over an adaptive threshold).
+ */
+export type Band = "kick" | "snare" | "cymbal" | "guitar";
+export const BANDS: Band[] = ["kick", "snare", "cymbal", "guitar"];
+export type HitMap = Record<Band, number[]>;
+
+const HOP = 0.005; // 5 ms frames
+
+export async function analyzeSong(file: Blob, onProgress: (p: number) => void): Promise<HitMap> {
+  onProgress(0.02);
+  const tmp = new OfflineAudioContext(1, 1, 44100);
+  const buf = await tmp.decodeAudioData(await file.arrayBuffer());
+  onProgress(0.25);
+  const sr = 22050, len = Math.ceil(buf.duration * sr);
+  const ctx = new OfflineAudioContext(4, len, sr);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const merge = ctx.createChannelMerger(4);
+  const chain = (ch: number, ...nodes: BiquadFilterNode[]) => {
+    let n: AudioNode = src; for (const f of nodes) { n.connect(f); n = f; } n.connect(merge, 0, ch);
+  };
+  const bq = (type: BiquadFilterType, f: number, q = 0.707) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+  chain(0, bq("lowpass", 120), bq("lowpass", 120));              // kick: sub thump
+  chain(1, bq("highpass", 900), bq("lowpass", 4000), bq("peaking", 2000, 1)); // snare: crack/rattle
+  chain(2, bq("highpass", 8000), bq("highpass", 8000));          // hats + cymbals
+  chain(3, bq("highpass", 250), bq("highpass", 250), bq("lowpass", 1200), bq("lowpass", 1200));            // guitar / mid swells
+  merge.connect(ctx.destination);
+  src.start();
+  // Progress during render (suspend points are supported in Chrome and Safari).
+  const marks = 8;
+  for (let i = 1; i < marks; i++) {
+    const t = (buf.duration * i) / marks;
+    try { void ctx.suspend(t).then(() => { onProgress(0.25 + 0.6 * (i / marks)); void ctx.resume(); }); } catch { /* ok */ }
+  }
+  const out = await ctx.startRendering();
+  onProgress(0.88);
+  const hop = Math.round(HOP * sr), dtF = hop / sr; // exact frame time (avoids drift)
+  const env = (ch: number, releaseS: number, attackS = 0) => {
+    const d = out.getChannelData(ch), n = Math.floor(d.length / hop), e = new Float32Array(n);
+    const a = Math.exp(-dtF / releaseS), at = attackS ? Math.exp(-dtF / attackS) : 0; let s = 0;
+    for (let i = 0; i < n; i++) { let m = 0; for (let j = i * hop; j < (i + 1) * hop; j++) m += d[j]! * d[j]!; m = Math.sqrt(m / hop); s = m > s ? at * s + (1 - at) * m : a * s + (1 - a) * m; e[i] = s; }
+    return e;
+  };
+  const onsets = (e: Float32Array, gapS: number, k: number, rise = 1, rel = 0.3, look = 4, minFlux = 0.12) => {
+    const t: number[] = [], n = e.length, log = e.map((v) => Math.log10(1e-4 + v));
+    const fl = new Float32Array(n);
+    for (let i = rise; i < n; i++) fl[i] = Math.max(0, log[i]! - log[i - rise]!);
+    const W = Math.round(1.0 / HOP); let sum = 0, sq = 0;
+    // Gate against the band's own loud level (95th percentile), so leakage from other drums is ignored.
+    const sorted = Float32Array.from(e).sort(), p95 = sorted[Math.floor(sorted.length * 0.95)] || 0, peak = sorted[sorted.length - 1] || 0;
+    let last = -1e9;
+    for (let i = 0; i < n; i++) {
+      sum += fl[i]!; sq += fl[i]! * fl[i]!;
+      if (i >= W) { sum -= fl[i - W]!; sq -= fl[i - W]! * fl[i - W]!; }
+      const c = Math.min(i + 1, W), mean = sum / c, sd = Math.sqrt(Math.max(0, sq / c - mean * mean));
+      const isPeak = fl[i]! >= (fl[i - 1] ?? 0) && fl[i]! >= (fl[i + 1] ?? 0);
+      if (isPeak && fl[i]! > mean + k * sd && fl[i]! > minFlux && e[Math.min(n - 1, i + look)]! > Math.max(peak * 0.08, p95 * rel) && (i - last) * dtF > gapS) {
+        t.push(+((i - rise * 0.5) * dtF).toFixed(3)); last = i;
+      }
+    }
+    return t;
+  };
+  const map: HitMap = {
+    kick: onsets(env(0, 0.06), 0.12, 1.5, 2, 0.5),
+    snare: onsets(env(1, 0.05), 0.1, 1.5, 2, 0.5),
+    cymbal: onsets(env(2, 0.04), 0.06, 1.5, 2, 0.4),
+    // Swells: slow attack ignores drum transients; onset needs a sustained rise.
+    guitar: onsets(env(3, 0.3, 0.06), 0.4, 1.2, 12, 0.5, 30, 0.06).map((t) => Math.max(0, +(t - 0.04).toFixed(3))), // attack-lag compensation
+  };
+  onProgress(1);
+  return map;
+}
+
+/** Walks a hit list along the song clock; handles seeks and loops. */
+export class HitCursor {
+  private i = 0; private lastT = -1;
+  constructor(public times: number[]) {}
+  /** Returns true if a hit was crossed since the last call. */
+  reset(t: number) { this.i = lowerBound(this.times, t); this.lastT = t; }
+  /** Returns the onset times crossed since the last call. */
+  step(t: number): number[] {
+    // Backwards = loop/seek. Big forward jumps only reset when flagged by a real seek (reset()).
+    if (t < this.lastT - 0.05) { this.reset(t); return []; }
+    const hit: number[] = [];
+    while (this.i < this.times.length && this.times[this.i]! <= t) { hit.push(this.times[this.i]!); this.i++; }
+    this.lastT = t; return hit;
+  }
+}
+function lowerBound(a: number[], x: number) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m]! < x) lo = m + 1; else hi = m; } return lo; }

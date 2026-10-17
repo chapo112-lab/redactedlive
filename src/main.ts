@@ -1,5 +1,6 @@
 import { COVER, STATIC } from "./shaders";
 import { AudioEngine } from "./audio";
+import { analyzeSong, HitCursor, BANDS, type Band, type HitMap } from "./hits";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
 import { PRESETS, ICONS, type FrameIn } from "./presets";
 import { Bloom, loadPacks, type Tone } from "./bloom";
@@ -22,10 +23,18 @@ const presetQuery = new URLSearchParams(location.search).get("preset");
 if (presetQuery) presetIdx = Math.max(0, PRESETS.findIndex((p) => p.id === presetQuery));
 
 let W = 0, H = 0, base!: Target;
+// Phone view: the visual renders at a fixed 16:9 or 9:16 frame, letterboxed and centered.
+let vertical = localStorage.getItem("redactedlive.aspect") === "9:16";
+function fitPhone() {
+  const st = document.getElementById("stage")!, ph = document.getElementById("phone")!;
+  const r = st.getBoundingClientRect(), pad = document.fullscreenElement ? 0 : 18, a = vertical ? 9 / 16 : 16 / 9;
+  const aw = Math.max(10, r.width - pad * 2), ah = Math.max(10, r.height - pad * 2);
+  const w = Math.min(aw, ah * a);
+  ph.style.width = Math.floor(w) + "px"; ph.style.height = Math.floor(w / a) + "px";
+  ph.classList.toggle("vertical", vertical);
+}
 function resize() {
-  const r = canvas.getBoundingClientRect();
-  const scale = Math.min(devicePixelRatio || 1, 1920 / Math.max(1, r.width));
-  const w = Math.max(2, Math.round(r.width * scale)), h = Math.max(2, Math.round(r.height * scale));
+  const w = vertical ? 1080 : 1920, h = vertical ? 1920 : 1080;
   if (w === W && h === H) return;
   W = canvas.width = w; H = canvas.height = h;
   freeTargets(gl, [base]); base = target(gl, W, H);
@@ -59,7 +68,8 @@ function refreshSprites() {
 void loadPacks().then((p) => { packs = p; refreshSprites(); (window as any).__packs = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v.length])); });
 (window as any).__fw = fw.stats;
 const _resize = resize;
-new ResizeObserver(() => { _resize(); fw.resize(W, H); }).observe(canvas);
+new ResizeObserver(() => { fitPhone(); _resize(); fw.resize(W, H); }).observe(document.getElementById("stage")!);
+fitPhone();
 resize();
 fw.resize(W, H);
 
@@ -195,6 +205,7 @@ async function startFile(f: File) {
   status("Loading " + f.name + "…");
   try {
     await audio.useFile(f);
+    void analyze(f);
     status("🎵 " + f.name); $("mic").classList.remove("on"); $("song-name").textContent = f.name.replace(/\.[^.]+$/, ""); syncTransport();
   } catch (e) {
     status(`Couldn't play ${f.name}: ${(e as Error).message || e}. Try mp3, wav or m4a.`);
@@ -213,6 +224,11 @@ seek.onchange = () => { seeking = false; };
 const togglePlay = () => { audio.unlock(); const el = audio.el; if (!el) return; el.paused ? void el.play() : el.pause(); syncTransport(); };
 // Any tap/key unlocks audio (Chrome/Safari only allow resume() inside a gesture).
 for (const ev of ["pointerdown", "keydown", "touchend"]) window.addEventListener(ev, () => audio.unlock(), { capture: true });
+const aspectBtn = $<HTMLButtonElement>("aspect");
+const showAspect = () => { aspectBtn.textContent = vertical ? "📱 9:16" : "🖥 16:9"; aspectBtn.title = vertical ? "Vertical (tap for wide)" : "Wide (tap for vertical)"; };
+aspectBtn.onclick = () => { vertical = !vertical; localStorage.setItem("redactedlive.aspect", vertical ? "9:16" : "16:9"); showAspect(); fitPhone(); _resize(); fw.resize(W, H); };
+showAspect();
+(window as any).__setAspect = (v: boolean) => { if (v !== vertical) aspectBtn.click(); };
 const vol = $<HTMLInputElement>("volume");
 vol.value = localStorage.getItem("redactedlive.volume") ?? "1";
 audio.setVolume(+vol.value);
@@ -226,8 +242,54 @@ $("play").onclick = () => { audio.unlock(); if (!audio.el) songInput.click(); el
 $("stop").onclick = () => { const el = audio.el; if (!el) return; el.pause(); el.currentTime = 0; syncTransport(); };
 setInterval(syncTransport, 250);
 
+// ---------- Hits on: which drum triggers Bloom + preset reactions ----------
+const HIT_MODES = ["kick", "snare", "cymbal", "guitar", "all", "random"] as const;
+type HitMode = (typeof HIT_MODES)[number];
+const HIT_LABEL: Record<HitMode, string> = { kick: "🥁 Kick", snare: "🪘 Snare", cymbal: "🔔 Cymbal", guitar: "🎸 Guitar", all: "✳️ All", random: "🎲 Random" };
+let hitMode: HitMode = (localStorage.getItem("redactedlive.hits") as HitMode) || "kick";
+if (!HIT_MODES.includes(hitMode)) hitMode = "kick";
+let seekHooked: HTMLAudioElement | null = null;
+let hitMap: HitMap | null = null, cursors: Record<Band, HitCursor> | null = null, analyzing = -1, randBand: Band = "kick", randLeft = 8;
+const hitLog: { t: number; lag: number; band: string }[] = [];
+const hitsBtn = $<HTMLButtonElement>("hits-on");
+function showHits() {
+  hitsBtn.innerHTML = analyzing >= 0 ? `Analyzing… ${Math.round(analyzing * 100)}%` : `Hits on: <b>${HIT_LABEL[hitMode]}</b>`;
+  hitsBtn.classList.toggle("busy", analyzing >= 0);
+  hitsBtn.title = hitMap ? `Found ${BANDS.map((b) => `${hitMap![b].length} ${b}`).join(", ")}. Click to change.` : "Load a song to separate kick / snare / cymbal / guitar";
+}
+hitsBtn.onclick = () => { hitMode = HIT_MODES[(HIT_MODES.indexOf(hitMode) + 1) % HIT_MODES.length]!; localStorage.setItem("redactedlive.hits", hitMode); showHits(); };
+showHits();
+async function analyze(f: File) {
+  hitMap = null; cursors = null; analyzing = 0; showHits();
+  try {
+    const m = await analyzeSong(f, (p) => { analyzing = p; showHits(); });
+    hitMap = m; cursors = Object.fromEntries(BANDS.map((b) => [b, new HitCursor(m[b])])) as Record<Band, HitCursor>;
+  } catch (e) { console.warn("analysis failed", e); }
+  analyzing = -1; showHits();
+}
+/** Song-clock hit for the current mode, or null when there's no analysis (mic / still analyzing). */
+function songHit(): boolean | null {
+  const el = audio.el;
+  if (!hitMap || !cursors || !el) return null;
+  if (el !== seekHooked) { seekHooked = el; el.addEventListener("seeked", () => { if (cursors) for (const b of BANDS) cursors[b].reset(el.currentTime); }); }
+  const t = el.currentTime, on: Partial<Record<Band, number[]>> = {};
+  for (const b of BANDS) { const h = cursors[b].step(t); if (h.length) on[b] = h; }
+  const crossed = BANDS.filter((b) => on[b] !== undefined);
+  if (el.paused || !crossed.length) return false;
+  let band: string | null = null;
+  if (hitMode === "all") band = crossed.join("+");
+  else if (hitMode === "random") { if (crossed.includes(randBand)) { band = randBand; if (--randLeft <= 0) { randBand = BANDS[Math.floor(Math.random() * 4)]!; randLeft = 8; } } }
+  else if (crossed.includes(hitMode)) band = hitMode;
+  if (!band) return false;
+  for (const b of crossed.filter((b) => band!.split("+").includes(b))) for (const o of on[b]!) hitLog.push({ t: o, lag: +(t - o).toFixed(3), band: b }); if (hitLog.length > 4000) hitLog.shift();
+  return true;
+}
+(window as any).__hits = () => ({ mode: hitMode, analyzing, map: hitMap, log: hitLog });
+(window as any).__seekTo = (t: number) => { if (audio.el) { audio.el.currentTime = t; void audio.el.play(); } };
+(window as any).__setHits = (m: HitMode) => { hitMode = m; showHits(); hitLog.length = 0; };
+
 let latest = audio.read(0), pendingBeat = false, pendingHi = false, kickPeak = 0, beatAt = -1, hiAt = -1;
-setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; const now = performance.now(); kickPeak = Math.max(kickPeak * 0.9, f.bassRaw); if (f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit) { pendingHi = true; hiAt = now; } }, 8);
+setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; const now = performance.now(); kickPeak = Math.max(kickPeak * 0.9, f.bassRaw); const sh = songHit(); if (sh ?? f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit) { pendingHi = true; hiAt = now; } }, 8);
 
 // ---------- Look state ----------
 let frozen = false;

@@ -6,7 +6,9 @@
  * A/B sections trade two pictures side to side on each beat.
  */
 type Img = CanvasImageSource & { width: number; height: number };
-interface Shot { img: Img; x: number; y: number; size: number; age: number; hold: number; fadeIn: number; out: number; depth: number }
+const MAXD = 0.09;
+interface Cell { x: number; y: number; w: number; h: number }
+interface Shot { img: Img; cell: Cell; age: number; hold: number; fadeIn: number; out: number; depth: number }
 type Layout = "corner" | "lower" | "medium" | "half" | "full" | "pair" | "trio";
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -32,11 +34,19 @@ export class Bloom {
   alternate = false;
   tone: Tone = "dark";
   beatTime = -1;              // for tests: when the last beat landed
-  stats = { lagsMs: [] as number[], appearances: 0, onBeat: 0, offBeat: 0, abSections: 0, abSwaps: 0, layouts: {} as Record<string, number>, lastSize: 0 };
+  stats = { clipped: 0, maxOver: 0, lagsMs: [] as number[], appearances: 0, onBeat: 0, offBeat: 0, abSections: 0, abSwaps: 0, layouts: {} as Record<string, number>, lastSize: 0 };
 
   resize(W: number, H: number) { const k = Math.min(1, 1280 / W); this.canvas.width = Math.round(W * k); this.canvas.height = Math.round(H * k); }
   private get W() { return this.canvas.width; } private get H() { return this.canvas.height; }
-  private sk() { return 0.7 + this.sizeMix * 0.6; }
+  /** Size mix shrinks pictures inside their cell (never grows past it). */
+  private sk() { return 0.78 + this.sizeMix * 0.22; }
+  /** Grid cells with openmosh placeShapes gaps (2% x, 3% y). Portrait stacks vertically. */
+  private grid(n: number): Cell[] {
+    const W = this.W, H = this.H, tall = H > W;
+    const cols = tall ? 1 : n, rows = tall ? n : 1;
+    const gx = W * 0.02, gy = H * 0.03, cw = (W - gx * (cols + 1)) / cols, ch = (H - gy * (rows + 1)) / rows;
+    return Array.from({ length: n }, (_, i) => ({ x: gx + (i % cols) * (cw + gx), y: gy + Math.floor(i / cols) * (ch + gy), w: cw, h: ch }));
+  }
 
   private nextImg(): Img | null {
     if (!this.sprites.length) return null;
@@ -50,11 +60,11 @@ export class Bloom {
     }
     return pick(this.sprites);
   }
-  private appear(x: number, y: number, size: number, beatLen: number, holdBeats: number, img?: Img) {
+  private appear(cell: Cell, beatLen: number, holdBeats: number, img?: Img) {
     const im = img ?? this.nextImg(); if (!im) return;
-    this.shots.push({ img: im, x, y, size: size * this.sk(), age: 0, hold: beatLen * holdBeats, fadeIn: Math.min(0.6, beatLen * 0.9), out: 0.7, depth: rnd(0.04, 0.09) });
+    this.shots.push({ img: im, cell, age: 0, hold: beatLen * holdBeats, fadeIn: Math.min(0.6, beatLen * 0.9), out: 0.7, depth: rnd(0.04, MAXD) });
     if (this.shots.length > 7) this.shots.shift();
-    this.stats.appearances++; this.stats.lastSize = +(size / this.H).toFixed(2);
+    this.stats.appearances++; this.stats.lastSize = +(Math.min(cell.w / this.W, cell.h / this.H)).toFixed(2);
     // Counted against the beat that triggered it (appear() only runs from a beat).
     const lag = performance.now() - this.beatTime;
     this.stats.lagsMs.push(Math.round(lag)); if (this.stats.lagsMs.length > 60) this.stats.lagsMs.shift();
@@ -66,14 +76,15 @@ export class Bloom {
     let L: Layout = phrase ? (Math.random() < 0.6 ? "full" : "half") : pick(options);
     if (L === this.lastLayout && L !== "corner") L = pick(options.filter((o) => o !== L));
     this.lastLayout = L; this.stats.layouts[L] = (this.stats.layouts[L] ?? 0) + 1;
-    const m = 0.06 * H;
-    if (L === "corner") { const cs = H * rnd(0.24, 0.32), cx = Math.random() < 0.5, cy = Math.random() < 0.5; this.appear(cx ? W - cs / 2 - m : cs / 2 + m, cy ? cs / 2 + m : H - cs / 2 - m, cs, beatLen, rnd(1.5, 3)); }
-    if (L === "lower") this.appear(rnd(W * 0.3, W * 0.7), H * 0.72, H * rnd(0.36, 0.44), beatLen, 2);
-    if (L === "medium") this.appear(rnd(W * 0.25, W * 0.75), rnd(H * 0.35, H * 0.62), H * rnd(0.46, 0.58), beatLen, rnd(2, 3));
-    if (L === "half") { const left = Math.random() < 0.5; this.appear(left ? W * 0.27 : W * 0.73, H * 0.5, H * 0.88, beatLen, 3); }
-    if (L === "full") { for (const s of this.shots) s.hold = Math.min(s.hold, s.age); this.appear(W / 2, H / 2, H * 1.0, beatLen, 4); }
-    if (L === "pair") { const y = H * rnd(0.42, 0.58); this.appear(W * 0.3, y, H * 0.46, beatLen, 2.5); this.appear(W * 0.7, y, H * 0.46, beatLen, 2.5); }
-    if (L === "trio") for (let i = 0; i < 3; i++) this.appear(W * (0.2 + i * 0.3), H * (i === 1 ? 0.4 : 0.6), H * 0.34, beatLen, 2.5);
+    const tall = H > W, gx = W * 0.02, gy = H * 0.03, S = Math.min(W, H);
+    const sub = (w: number, h: number, x: number, y: number): Cell => ({ x: gx + x * (W - 2 * gx - w), y: gy + y * (H - 2 * gy - h), w, h });
+    if (L === "corner") { const c = S * rnd(0.3, 0.38); this.appear(sub(c, c, Math.random() < 0.5 ? 0 : 1, Math.random() < 0.5 ? 0 : 1), beatLen, rnd(1.5, 3)); }
+    if (L === "lower") { const h = H * (tall ? 0.36 : 0.48), w = tall ? W - 2 * gx : W * 0.42; this.appear(sub(w, h, Math.random(), 1), beatLen, 2); }
+    if (L === "medium") { const w = (W - 2 * gx) * (tall ? 0.85 : 0.5), h = (H - 2 * gy) * (tall ? 0.45 : 0.62); this.appear(sub(w, h, Math.random(), rnd(0.2, 0.8)), beatLen, rnd(2, 3)); }
+    if (L === "half") { const g = this.grid(2); this.appear(g[Math.random() < 0.5 ? 0 : 1]!, beatLen, 3); }
+    if (L === "full") { for (const s of this.shots) s.hold = Math.min(s.hold, s.age); this.appear(this.grid(1)[0]!, beatLen, 4); }
+    if (L === "pair") for (const c of this.grid(2)) this.appear(c, beatLen, 2.5);
+    if (L === "trio") for (const c of this.grid(3)) this.appear(c, beatLen, 2.5);
   }
 
   /** Call every frame. Appearances only ever start on a beat. */
@@ -91,7 +102,7 @@ export class Bloom {
       if (this.ab) {
         const s = this.ab;
         for (const sh of this.shots) sh.hold = Math.min(sh.hold, sh.age); // clear the stage for the duet
-        this.appear(s.left ? this.W * 0.3 : this.W * 0.7, this.H * 0.5, this.H * 0.62, bl, 0.9, s.left ? s.a : s.b);
+        this.appear(this.grid(2)[s.left ? 0 : 1]!, bl, 0.9, s.left ? s.a : s.b);
         s.left = !s.left; this.stats.abSwaps++;
         if (--s.beats <= 0) this.ab = null;
       } else {
@@ -130,13 +141,17 @@ export class Bloom {
       const alpha = Math.max(0, Math.min(1, tin * 1.4)) * Math.max(0, tout);
       // Toward the viewer: 35% → 100% with ease-out, then a slow drift closer during the hold.
       const scale = (0.35 + 0.65 * tin) * (1 + s.depth * Math.min(1, s.age / (s.fadeIn + s.hold + s.out)));
-      const ar = s.img.width / s.img.height, base = s.size * scale;
-      const w = ar >= 1 ? base : base * ar, h = ar >= 1 ? base / ar : base;
+      // openmosh fitBox: contain inside the cell at 94%, so the max (with depth drift) still fits.
+      const k = Math.min((s.cell.w * 0.94) / s.img.width, (s.cell.h * 0.94) / s.img.height) * this.sk() / (1 + MAXD);
+      const w = s.img.width * k * scale, h = s.img.height * k * scale;
+      const cx = s.cell.x + s.cell.w / 2, cy = s.cell.y + s.cell.h / 2;
+      const over = Math.max(-(cx - w / 2), -(cy - h / 2), cx + w / 2 - W, cy + h / 2 - H);
+      if (over > 0.5) { this.stats.clipped++; this.stats.maxOver = Math.max(this.stats.maxOver, Math.round(over)); }
       c.save(); c.globalAlpha = alpha;
       c.shadowColor = glowCol; c.shadowBlur = 18 + 24 * (1 - tin);
       // Soft brightness swell as it arrives, settling to normal (gentle, no flash).
       c.filter = `brightness(${(1 + 0.18 * (1 - tin)).toFixed(3)})`;
-      c.drawImage(s.img, s.x - w / 2, s.y - h / 2, w, h);
+      c.drawImage(s.img, cx - w / 2, cy - h / 2, w, h);
       c.restore();
     }
   }

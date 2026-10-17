@@ -11,7 +11,7 @@
 <div id="app">
   <main id="left">
     <section id="stage">
-      <canvas id="gl"></canvas>
+      <div id="phone"><canvas id="gl"></canvas></div>
       <div id="drop-hint">Drag pictures or a song here</div>
       <div id="hud"><span id="fps">— fps</span><span id="beatdot"></span><span id="frozen" hidden>❄ frozen</span></div>
     </section>
@@ -24,6 +24,8 @@
         <div id="seek-row"><input id="seek" type="range" min="0" max="1000" value="0" /><span id="time">0:00 / 0:00</span></div>
       </div>
       <button id="load-song">🎵 Load song</button>
+      <button id="hits-on" title="What triggers the visuals">Hits on: Kick</button>
+      <button id="aspect" title="Wide / vertical">🖥 16:9</button>
       <label class="vol" title="Volume">🔊<input id="volume" type="range" min="0" max="1" step="0.01" value="1"></label>
       <button id="freeze" title="Freeze the visuals (X)">❄ Freeze</button>
       <input id="audiofile" class="vh" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" />

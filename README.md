@@ -62,3 +62,9 @@ Pictures gently bloom toward you on the beat: they ease in, glow softly, hold, t
 - Packs (More → Bloom): All / Katakana / White / Black / CHAPO + ASCII / My pictures. All favors detailed katakana and ASCII art.
 - Background: Dark / Mid gray / Light.
 - 10 default pictures load into the strip. Remove any with ✕ and the app remembers. "Restore defaults" brings them back.
+
+## Phone view
+The visual renders inside a phone frame, letterboxed and centered. The 🖥 16:9 / 📱 9:16 button flips the aspect (1920×1080 or 1080×1920 internal). Bloom placements fit every picture inside its cell using the openmosh placeShapes rules (2% / 3% gaps, contain at 94%), so nothing goes off screen.
+
+## Hits on
+When a song loads, it's analyzed offline into kick, snare, cymbal and guitar hits. The "Hits on:" button cycles Kick → Snare → Cymbal → Guitar → All → Random and controls what triggers Bloom and preset reactions. The live mic uses the live beat detector.
