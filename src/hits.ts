@@ -6,18 +6,50 @@
 export type Band = "kick" | "snare" | "cymbal" | "guitar";
 export const BANDS: Band[] = ["kick", "snare", "cymbal", "guitar"];
 export type HitMap = Record<Band, number[]>;
+/** Per-frame sound levels (5 ms steps, 0..1) so playback never depends on a live analyser. */
+export interface Features { hop: number; bass: Float32Array; mid: Float32Array; hi: Float32Array; energy: Float32Array }
+export interface BeatGrid { bpm: number; offset: number; period: number; perBar: number }
+export interface Analysis { hits: HitMap; feat: Features; peaks: Float32Array; peakHop: number; duration: number; grid: BeatGrid; buffer: AudioBuffer }
+
+export function featAt(f: Features, t: number) {
+  const i = Math.max(0, Math.min(f.bass.length - 1, Math.round(t / f.hop)));
+  return { bass: f.bass[i]!, mid: f.mid[i]!, hi: f.hi[i]!, energy: f.energy[i]! };
+}
+export const gridBeat = (g: BeatGrid, t: number) => (t - g.offset) / g.period;
+export const gridTime = (g: BeatGrid, beat: number) => g.offset + beat * g.period;
+/** "bar.beat" label, 1-based (bar 1 beat 1 = first downbeat). */
+export function barBeat(g: BeatGrid, t: number) {
+  const b = gridBeat(g, t), n = Math.floor(b + 1e-6), frac = b - n;
+  const bar = Math.floor(n / g.perBar) + 1, beat = ((n % g.perBar) + g.perBar) % g.perBar + 1;
+  return frac > 0.02 ? `${bar}.${beat}.${Math.round(frac * 100).toString().padStart(2, "0")}` : `${bar}.${beat}`;
+}
+/** Tempo + phase from kick/snare onsets (80–180 BPM). */
+export function beatGrid(kick: number[], snare: number[]): BeatGrid {
+  const on = [...kick.map((t) => [t, 1] as const), ...snare.map((t) => [t, 0.6] as const)];
+  let best = { bpm: 120, offset: 0, score: -1 };
+  if (on.length < 8) return { bpm: 120, offset: 0, period: 0.5, perBar: 4 };
+  for (let bpm = 80; bpm <= 180; bpm += 0.25) {
+    const p = 60 / bpm, bins = Math.max(8, Math.round(p / 0.01)), h = new Float32Array(bins);
+    for (const [t, w] of on) { const k = Math.floor(((t % p) / p) * bins) % bins; h[k]! += w; h[(k + 1) % bins]! += w * 0.5; h[(k + bins - 1) % bins]! += w * 0.5; }
+    let bi = 0; for (let i = 1; i < bins; i++) if (h[i]! > h[bi]!) bi = i;
+    const sc = h[bi]! * (1 + 0.15 * Math.exp(-(((bpm - 120) / 40) ** 2))); // mild bias to common tempos
+    if (sc > best.score) best = { bpm, offset: (bi / bins) * p, score: sc };
+  }
+  const period = 60 / best.bpm;
+  return { bpm: best.bpm, offset: best.offset, period, perBar: 4 };
+}
 
 const HOP = 0.005; // 5 ms frames
 
-export async function analyzeSong(file: Blob, onProgress: (p: number) => void): Promise<HitMap> {
+export async function analyzeSong(file: Blob, onProgress: (p: number) => void): Promise<Analysis> {
   onProgress(0.02);
   const tmp = new OfflineAudioContext(1, 1, 44100);
   const buf = await tmp.decodeAudioData(await file.arrayBuffer());
   onProgress(0.25);
   const sr = 22050, len = Math.ceil(buf.duration * sr);
-  const ctx = new OfflineAudioContext(4, len, sr);
+  const ctx = new OfflineAudioContext(5, len, sr);
   const src = ctx.createBufferSource(); src.buffer = buf;
-  const merge = ctx.createChannelMerger(4);
+  const merge = ctx.createChannelMerger(5);
   const chain = (ch: number, ...nodes: BiquadFilterNode[]) => {
     let n: AudioNode = src; for (const f of nodes) { n.connect(f); n = f; } n.connect(merge, 0, ch);
   };
@@ -26,6 +58,7 @@ export async function analyzeSong(file: Blob, onProgress: (p: number) => void): 
   chain(1, bq("highpass", 900), bq("lowpass", 4000), bq("peaking", 2000, 1)); // snare: crack/rattle
   chain(2, bq("highpass", 8000), bq("highpass", 8000));          // hats + cymbals
   chain(3, bq("highpass", 250), bq("highpass", 250), bq("lowpass", 1200), bq("lowpass", 1200));            // guitar / mid swells
+  src.connect(merge, 0, 4);                                     // full band (energy)
   merge.connect(ctx.destination);
   src.start();
   // Progress during render (suspend points are supported in Chrome and Safari).
@@ -69,8 +102,13 @@ export async function analyzeSong(file: Blob, onProgress: (p: number) => void): 
     // Swells: slow attack ignores drum transients; onset needs a sustained rise.
     guitar: onsets(env(3, 0.3, 0.06), 0.4, 1.2, 12, 0.5, 30, 0.06).map((t) => Math.max(0, +(t - 0.04).toFixed(3))), // attack-lag compensation
   };
+  const norm = (e: Float32Array) => { const so = Float32Array.from(e).sort(), p = so[Math.floor(so.length * 0.97)] || 1e-6; return e.map((v) => Math.min(1, v / p)); };
+  const feat: Features = { hop: dtF, bass: norm(env(0, 0.06)), mid: norm(env(3, 0.25)), hi: norm(env(2, 0.05)), energy: norm(env(4, 0.08)) };
+  // Waveform peaks (10 ms buckets) for the timeline.
+  const peakHop = 0.01, raw = buf.getChannelData(0), per = Math.round(buf.sampleRate * peakHop), np = Math.ceil(raw.length / per), peaks = new Float32Array(np);
+  for (let i = 0; i < np; i++) { let m = 0; for (let j = i * per, e = Math.min(raw.length, j + per); j < e; j += 4) { const v = Math.abs(raw[j]!); if (v > m) m = v; } peaks[i] = m; }
   onProgress(1);
-  return map;
+  return { hits: map, feat, peaks, peakHop, duration: buf.duration, grid: beatGrid(map.kick, map.snare), buffer: buf };
 }
 
 /** Walks a hit list along the song clock; handles seeks and loops. */

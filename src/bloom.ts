@@ -1,3 +1,4 @@
+import { rand } from "./rng";
 /**
  * Bloom: awe-style appearances. Each picture blooms toward the viewer (smooth
  * ease-out scale-up from small, soft glow, gentle hold, fade), stepping place
@@ -11,8 +12,8 @@ interface Cell { x: number; y: number; w: number; h: number }
 interface Shot { img: Img; cell: Cell; jx: number; jy: number; age: number; hold: number; fadeIn: number; out: number; depth: number }
 type Layout = "corner" | "lower" | "medium" | "half" | "full" | "pair" | "trio";
 
-const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-const pick = <T,>(l: T[]) => l[Math.floor(Math.random() * l.length)]!;
+const rnd = (a: number, b: number) => a + rand() * (b - a);
+const pick = <T,>(l: T[]) => l[Math.floor(rand() * l.length)]!;
 const easeOut = (t: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 const TONES = { dark: ["#05060c", "#141a30"], mid: ["#4a4d57", "#6b6f7c"], light: ["#e9eaf0", "#c9ccd8"] } as const;
 export type Tone = keyof typeof TONES;
@@ -52,9 +53,9 @@ export class Bloom {
     if (!this.sprites.length) return null;
     const total = this.weights.reduce((s, w) => s + w, 0) || this.sprites.length;
     for (let tries = 0; tries < 6; tries++) {
-      let r = Math.random() * total, i = 0;
+      let r = rand() * total, i = 0;
       if (this.weights.length === this.sprites.length) { while (r > this.weights[i]! && i < this.sprites.length - 1) r -= this.weights[i++]!; }
-      else i = Math.floor(Math.random() * this.sprites.length);
+      else i = Math.floor(rand() * this.sprites.length);
       const img = this.sprites[i]!;
       if (img !== this.lastImg || this.sprites.length < 2) { this.lastImg = img; return img; }
     }
@@ -73,15 +74,15 @@ export class Bloom {
   private layout(beatLen: number, phrase: boolean) {
     const W = this.W, H = this.H;
     const options: Layout[] = ["corner", "corner", "lower", "medium", "medium", "half", "pair", "pair", "trio", "full"];
-    let L: Layout = phrase ? (Math.random() < 0.6 ? "full" : "half") : pick(options);
+    let L: Layout = phrase ? (rand() < 0.6 ? "full" : "half") : pick(options);
     if (L === this.lastLayout && L !== "corner") L = pick(options.filter((o) => o !== L));
     this.lastLayout = L; this.stats.layouts[L] = (this.stats.layouts[L] ?? 0) + 1;
     const tall = H > W, gx = W * 0.02, gy = H * 0.03, S = Math.min(W, H);
     const sub = (w: number, h: number, x: number, y: number): Cell => ({ x: gx + x * (W - 2 * gx - w), y: gy + y * (H - 2 * gy - h), w, h });
-    if (L === "corner") { const c = S * rnd(0.3, 0.38); this.appear(sub(c, c, Math.random() < 0.5 ? 0 : 1, Math.random() < 0.5 ? 0 : 1), beatLen, rnd(1.5, 3)); }
-    if (L === "lower") { const h = H * (tall ? 0.36 : 0.48), w = tall ? W - 2 * gx : W * 0.42; this.appear(sub(w, h, Math.random(), 1), beatLen, 2); }
-    if (L === "medium") { const w = (W - 2 * gx) * (tall ? 0.85 : 0.5), h = (H - 2 * gy) * (tall ? 0.45 : 0.62); this.appear(sub(w, h, Math.random(), rnd(0.2, 0.8)), beatLen, rnd(2, 3)); }
-    if (L === "half") { const g = this.grid(2); this.appear(g[Math.random() < 0.5 ? 0 : 1]!, beatLen, 3); }
+    if (L === "corner") { const c = S * rnd(0.3, 0.38); this.appear(sub(c, c, rand() < 0.5 ? 0 : 1, rand() < 0.5 ? 0 : 1), beatLen, rnd(1.5, 3)); }
+    if (L === "lower") { const h = H * (tall ? 0.36 : 0.48), w = tall ? W - 2 * gx : W * 0.42; this.appear(sub(w, h, rand(), 1), beatLen, 2); }
+    if (L === "medium") { const w = (W - 2 * gx) * (tall ? 0.85 : 0.5), h = (H - 2 * gy) * (tall ? 0.45 : 0.62); this.appear(sub(w, h, rand(), rnd(0.2, 0.8)), beatLen, rnd(2, 3)); }
+    if (L === "half") { const g = this.grid(2); this.appear(g[rand() < 0.5 ? 0 : 1]!, beatLen, 3); }
     if (L === "full") { for (const s of this.shots) s.hold = Math.min(s.hold, s.age); this.appear(this.grid(1)[0]!, beatLen, 4); }
     if (L === "pair") for (const c of this.grid(2)) this.appear(c, beatLen, 2.5);
     if (L === "trio") for (const c of this.grid(3)) this.appear(c, beatLen, 2.5);
@@ -94,7 +95,7 @@ export class Bloom {
       this.beatN++;
       const phrase = this.beatN % 16 === 1;
       // A/B trading sections: sometimes at a phrase, always when Alternate is on.
-      if (!this.ab && (this.alternate || (phrase && this.beatN > 1 && Math.random() < 0.4))) {
+      if (!this.ab && (this.alternate || (phrase && this.beatN > 1 && rand() < 0.4))) {
         const a = this.nextImg(), b = this.nextImg();
         if (a && b) { this.ab = { a, b, left: true, beats: this.alternate ? 1e9 : 8 }; this.stats.abSections++; }
       }
@@ -110,7 +111,7 @@ export class Bloom {
         this.stepEvery = ev.mayhem < 0.35 ? 2 : 1;
         if (this.beatN % this.stepEvery === 0 || phrase) {
           this.layout(bl, phrase);
-          if (ev.mayhem > 0.75 && Math.random() < 0.3) this.layout(bl, false);
+          if (ev.mayhem > 0.75 && rand() < 0.3) this.layout(bl, false);
         }
       }
       this.swell = Math.min(1, this.swell + 0.35);

@@ -1,3 +1,4 @@
+import { rand } from "../rng";
 /**
  * Prism Radial Static, from redactedMosh.
  * Source settings (openmosh favorite / grokbot-static build): kind mosh, level 6,
@@ -45,9 +46,9 @@ const FLASH = new Set(["invert", "poster"]);
 function pickKinds(pool: string[], prevKey: string, chaos: number): string[] {
   const span = Math.min(pool.length, chaos < 0.35 ? 1 : chaos < 0.7 ? 2 : 3);
   for (let spin = 0; spin < pool.length * 2; spin++) {
-    const count = 1 + Math.floor(Math.random() * span);
-    const start = Math.floor(Math.random() * pool.length);
-    const step = 1 + Math.floor(Math.random() * (pool.length - 1));
+    const count = 1 + Math.floor(rand() * span);
+    const start = Math.floor(rand() * pool.length);
+    const step = 1 + Math.floor(rand() * (pool.length - 1));
     const picked: string[] = [];
     for (let k = 0; k < pool.length && picked.length < count; k++) {
       const kind = pool[(start + k * step) % pool.length]!;
@@ -127,26 +128,26 @@ export function makeBreakoutLook(id: string, name: string, blurb: string, cfg: B
           const hot = f.energy >= 0.72 || f.beatIndex % 4 === 0;
           const oftenEff = often * (0.25 + 0.75 * levelMix);
           const gate = Math.min(1, oftenEff * 1.55 * (hot ? 1.2 : 1));
-          if (autoOn(f.beatIndex, hot) && Math.random() < gate && !(hit && t < hit.start + hit.seconds)) {
+          if (autoOn(f.beatIndex, hot) && rand() < gate && !(hit && t < hit.start + hit.seconds)) {
             const fps = 30, maxFrames = Math.max(2, Math.round(beatLen * 0.5 * fps));
-            const frames = 2 + Math.min(maxFrames - 2, Math.floor(Math.random() * (maxFrames - 1)));
+            const frames = 2 + Math.min(maxFrames - 2, Math.floor(rand() * (maxFrames - 1)));
             let picked = pickKinds(KINDS, prevKey, chaos);
             if (picked.some((k) => FLASH.has(k)) && flashTimes.length >= COLOR_FLASH_CAP) picked = pickKinds(KINDS.filter((k) => !FLASH.has(k)), prevKey, chaos);
             prevKey = [...picked].sort().join("+");
-            let dir = Math.random() < 0.5 ? -1 : 1;
+            let dir = rand() < 0.5 ? -1 : 1;
             if (dir === prevDir && dir === prevPrevDir) dir = -dir;
             prevPrevDir = prevDir; prevDir = dir;
             const powerBase = amount * (0.4 + 0.6 * levelMix);
             hit = {
               start: t, seconds: frames / fps, mask: picked.reduce((s, k) => s | BIT[k]!, 0),
-              power: clamp(powerBase * (0.55 + 0.9 * Math.random()), 0.05, 1), dir, salt: Math.floor(Math.random() * 1e6),
+              power: clamp(powerBase * (0.55 + 0.9 * rand()), 0.05, 1), dir, salt: Math.floor(rand() * 1e6),
               kind: f.hi > 0.6 ? "hat" : f.beatIndex % 4 === 2 ? "snare" : "kick",
             };
           }
         }
         if (f.burstFired) {
           const picked = pickKinds(KINDS, prevKey, 1);
-          hit = { start: t, seconds: 0.3, mask: picked.reduce((s, k) => s | BIT[k]!, 0), power: 1, dir: Math.random() < 0.5 ? -1 : 1, salt: Math.floor(Math.random() * 1e6), kind: "drop" };
+          hit = { start: t, seconds: 0.3, mask: picked.reduce((s, k) => s | BIT[k]!, 0), power: 1, dir: rand() < 0.5 ? -1 : 1, salt: Math.floor(rand() * 1e6), kind: "drop" };
         }
         if (hit && hit.start === t) dbg.breakouts++;
         const live = hit && t < hit.start + hit.seconds ? hit : null;
