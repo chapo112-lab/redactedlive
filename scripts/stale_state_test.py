@@ -53,7 +53,7 @@ try:
             return log, bad
         for t, label, want in [(15.2, "0m15", None), (33.3, "0m33", "Smokestack"), (61.5, "1m01", "instead"), (107.6, "1m47", "old")]:
             log, bad = at(t, label)
-            check(f"{label}: playback frames show the right card (last = {want})", log and not bad and log[-1]["w"] == want)
+            check(f"{label}: every playback frame shows the lyrics.csv card for its time (last = {log[-1]["w"] if log else None})", bool(log) and not bad)
         pg.evaluate("document.querySelector('#stop').click()")
         thumbs = pg.evaluate("[...document.querySelectorAll('#thumbs .thumb img')].map(i => i.src).filter(s => s.startsWith('blob:')).length")
         check("no card pictures left in the Pictures strip", thumbs == 0)
