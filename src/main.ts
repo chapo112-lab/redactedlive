@@ -1047,7 +1047,7 @@ async function loadLyricCards(tk: Take) {
   }
   await rescueCardPictures();
   miss = (tk.lyrics ?? []).filter((l) => !lyricTex.has(cardKey(l.card))).length;
-  if (miss) status(`${miss} lyric card picture(s) missing — click 📥 Import Template and pick the preset .zip.`);
+  if (miss) status(`${miss} lyric card picture(s) missing — choose 🎁 Presets (next to Load song) and pick this song.`);
   else if (!tk.align && tk.lyrics?.length) status("This lyric take is from an older preset — re-import the new preset .zip for corrected timing + Auto-align.");
 }
 /** Unpack zips, keep everything else. */
@@ -1153,7 +1153,7 @@ async function rescueCardPictures() {
 let cardsFor: Take | null = null;
 function askForCards(tk: Take, missing: string[]) {
   // Never pop up by itself on page load — only right after the user picked/dropped something.
-  if (!(navigator as any).userActivation?.hasBeenActive) { status(`${missing.length} lyric card picture(s) missing — choose 🎁 Presets → ${tk.name.replace(/ \(imported\)$/, "")} or 📥 Import Template.`); return; }
+  if (!(navigator as any).userActivation?.hasBeenActive) { status(`${missing.length} lyric card picture(s) missing — choose 🎁 Presets (next to Load song) and pick this song.`); return; }
   cardsFor = tk;
   const n = tk.lyrics?.length ?? 0;
   $("cards-title").textContent = missing.length === n ? "Now pick the cards folder" : `${missing.length} cards still missing`;
