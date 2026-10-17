@@ -73,3 +73,7 @@ kbd{font:500 10px ui-monospace,Menlo,monospace;color:var(--dim);border:1px solid
 .tile.template .art{height:70px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
 select{font:inherit;color:var(--ink);background:#05060a;border:1px solid var(--line);border-radius:8px;padding:6px}
+
+#sound-banner{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:50;padding:12px 22px;border-radius:999px;border:0;background:#ff3fb4;color:#fff;font:600 15px system-ui;box-shadow:0 6px 24px #0008;cursor:pointer}
+#sound-banner[hidden]{display:none}
+.vol{display:flex;align-items:center;gap:4px;font-size:14px}.vol input{width:80px;accent-color:#ff3fb4}

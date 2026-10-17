@@ -10,6 +10,10 @@ export class AudioEngine {
   analyser: AnalyserNode | null = null;
   source: AudioNode | null = null;
   el: HTMLAudioElement | null = null;
+  /** Master output: analyser -> out -> speakers. `tap` listens after the gain (for checks). */
+  out: GainNode | null = null;
+  tap: AnalyserNode | null = null;
+  volume = 1;
   private freq = new Uint8Array(0);
   private time = new Float32Array(0);
   private prevLow = new Float32Array(0);
@@ -25,19 +29,41 @@ export class AudioEngine {
   private energyAvg = 0.1;
   beats = 0;
 
-  private ensure() {
-    if (!this.ctx) {
+  /** Create/resume the context. Call synchronously inside every user gesture. */
+  unlock() {
+    if (!this.ctx) this.make();
+    if (this.ctx!.state !== "running") void this.ctx!.resume().catch(() => {});
+    if (this.el) { this.el.muted = false; if (this.el.volume === 0) this.el.volume = 1; }
+  }
+  setVolume(v: number) { this.volume = v; if (this.out && this.ctx) this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02); }
+  /** RMS measured after the output gain, i.e. what is actually sent to the speakers. */
+  outputRms() {
+    if (!this.tap) return 0;
+    const b = new Float32Array(this.tap.fftSize); this.tap.getFloatTimeDomainData(b);
+    let s = 0; for (const x of b) s += x * x; return Math.sqrt(s / b.length);
+  }
+  private make() {
+    {
       this.ctx = new AudioContext({ latencyHint: "interactive" });
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.15;
       this.freq = new Uint8Array(this.analyser.frequencyBinCount);
       this.time = new Float32Array(this.analyser.fftSize);
+      this.out = this.ctx.createGain();
+      this.out.gain.value = this.volume;
+      this.tap = this.ctx.createAnalyser(); this.tap.fftSize = 2048;
+      this.out.connect(this.tap);
+      this.out.connect(this.ctx.destination);
     }
+  }
+  private ensure() {
+    if (!this.ctx) this.make();
     this.source?.disconnect();
     if (this.el) { this.el.pause(); this.el = null; }
-    void this.ctx.resume();
-    return this.ctx;
+    try { this.analyser!.disconnect(); } catch { /* not connected */ }
+    if (this.ctx!.state !== "running") void this.ctx!.resume().catch(() => {});
+    return this.ctx!;
   }
 
   async useMic() {
@@ -64,9 +90,12 @@ export class AudioEngine {
     el.loop = true;
     this.el = el;
     this.source = ctx.createMediaElementSource(el);
+    // song -> analyser -> master gain -> speakers
     this.source.connect(this.analyser!);
-    this.analyser!.connect(ctx.destination);
-    await ctx.resume();
+    this.analyser!.connect(this.out!);
+    el.muted = false; el.volume = 1;
+    // resume() can stay pending forever without a user gesture; don't block on it.
+    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
     await el.play();
   }
 

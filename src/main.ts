@@ -210,8 +210,19 @@ function syncTransport() {
 let seeking = false;
 seek.oninput = () => { seeking = true; const el = audio.el; if (el && isFinite(el.duration)) el.currentTime = (+seek.value / 1000) * el.duration; };
 seek.onchange = () => { seeking = false; };
-const togglePlay = () => { const el = audio.el; if (!el) return; el.paused ? void el.play() : el.pause(); syncTransport(); };
-$("play").onclick = () => { if (!audio.el) songInput.click(); else togglePlay(); };
+const togglePlay = () => { audio.unlock(); const el = audio.el; if (!el) return; el.paused ? void el.play() : el.pause(); syncTransport(); };
+// Any tap/key unlocks audio (Chrome/Safari only allow resume() inside a gesture).
+for (const ev of ["pointerdown", "keydown", "touchend"]) window.addEventListener(ev, () => audio.unlock(), { capture: true });
+const vol = $<HTMLInputElement>("volume");
+vol.value = localStorage.getItem("redactedlive.volume") ?? "1";
+audio.setVolume(+vol.value);
+vol.oninput = () => { audio.setVolume(+vol.value); localStorage.setItem("redactedlive.volume", vol.value); };
+const banner = $("sound-banner");
+banner.onclick = () => { audio.unlock(); void audio.el?.play(); };
+setInterval(() => { const st = audio.ctx?.state; banner.hidden = !(audio.el && !audio.el.paused && st && st !== "running"); }, 300);
+(window as any).__audioSuspend = () => audio.ctx?.suspend();
+(window as any).__audioCheck = () => ({ state: audio.ctx?.state, muted: audio.el?.muted, elVolume: audio.el?.volume, paused: audio.el?.paused, gain: audio.out?.gain.value, outRms: +audio.outputRms().toFixed(4), banner: !banner.hidden });
+$("play").onclick = () => { audio.unlock(); if (!audio.el) songInput.click(); else togglePlay(); };
 $("stop").onclick = () => { const el = audio.el; if (!el) return; el.pause(); el.currentTime = 0; syncTransport(); };
 setInterval(syncTransport, 250);
 
@@ -372,7 +383,7 @@ $("pad-cycle").classList.toggle("on", beatCycle);
 for (const k of Object.keys(actions)) $("pad-" + k).addEventListener("click", actions[k]!);
 $("mic").onclick = startMic;
 const songInput = $<HTMLInputElement>("audiofile");
-$("load-song").onclick = () => songInput.click();
+$("load-song").onclick = () => { audio.unlock(); songInput.click(); };
 songInput.onchange = () => { const f = songInput.files?.[0]; if (f) void startFile(f); songInput.value = ""; };
 const imgInput = $<HTMLInputElement>("imgfile");
 $("add-pics").onclick = () => imgInput.click();
