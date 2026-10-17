@@ -42,11 +42,11 @@
         <span id="sel-info" hidden></span>
         <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part · I / O marks</span>
         <button id="export" title="Export MP4 (⌘/Ctrl-E)">Export</button>
-        <span class="tpl-pair"><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick the preset .zip, or the .json — Live then asks for the cards folder)">📥 Import Template</button>
+        <span class="tpl-pair"><select id="preset-sel" class="big-tpl" title="Built-in presets (template + lyric cards, no picking). Drop new ones in public/presets/ or ~/redacted-presets"><option value="">🎁 Presets…</option></select><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick the preset .zip, or the .json — Live then asks for the cards folder)">📥 Import Template</button>
         <button id="export-tpl" class="big-tpl" title="Save this take's cuts, looks and lyric cards as a template for redactedMosh">📤 Export Template</button></span>
         <button id="lyric-lock" class="ghost" hidden>🔒 Lyrics locked</button>
         <span id="lyr-tools" class="lyr-tools" hidden title="Move all lyric cards earlier/later (or Shift-drag the LYRICS lane)"><button id="lyr-m1f" class="ghost">−1f</button><button id="lyr-m10" class="ghost">−10ms</button><span id="lyr-off">Lyrics +0.000 s</span><button id="lyr-p10" class="ghost">+10ms</button><button id="lyr-p1f" class="ghost">+1f</button><button id="lyr-auto" class="ghost">🎯 Auto-align</button></span>
-        <input id="tplfile" class="vh" type="file" multiple accept=".json,.rmtemplate.json,application/json,image/*,.zip,application/zip,application/x-zip-compressed,audio/*,.mp3,.wav,.m4a" />
+        <input id="tplfile" class="vh" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed,image/*,.png,.jpg,.jpeg,.webp,.json,.rmtemplate.json,application/json,audio/*,.mp3,.wav,.m4a" />
         <span class="zoom"><button id="zoom-out" class="ghost" title="Zoom out (−)">−</button><button id="zoom-fit" class="ghost" title="Whole song">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (+)">+</button></span>
       </div>
       <div id="timeline"></div>
@@ -60,7 +60,7 @@
         <a href="#" id="restore-defaults" class="dim small">Restore defaults</a>
         <span id="hold-hint" class="dim">Click a picture to hold it. ⌘/Shift-click a 2nd to swap between two.</span>
       </div>
-      <input id="imgfile" class="vh" type="file" accept="image/*" multiple />
+      <input id="imgfile" class="vh" type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.zip,application/zip,application/x-zip-compressed,.json" multiple />
     </section>
   </main>
 
@@ -118,9 +118,10 @@
     <button id="cards-files" class="ghost">Pick card files / zip instead</button>
     <button id="cards-skip" class="ghost">Skip (cards show black)</button>
   </div>
-  <input id="cardsdir" class="vh" type="file" webkitdirectory multiple />
-  <input id="cardsfiles" class="vh" type="file" multiple accept="image/*,.zip,application/zip" />
 </dialog>
+<input id="cardsdir" class="vh" type="file" webkitdirectory multiple />
+<input id="cardsfiles" class="vh" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed,image/*,.png,.jpg,.jpeg,.webp,.json" />
+<div id="toast" hidden></div>
 <dialog id="export-dlg">
   <h2>Export video</h2>
   <label>Part<select id="exp-range"></select></label>

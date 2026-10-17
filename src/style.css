@@ -121,8 +121,11 @@ button:disabled{opacity:.35;cursor:default}
 #exp-preview{padding:3px 8px;font-size:12px}
 #exp-progress .track{height:8px;background:#262931;border-radius:4px;overflow:hidden;margin-top:10px}
 #exp-bar{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff2e88,#3fd8ff)}
-button.big-tpl{background:#2b1640;border:1px solid #ff2bd6;color:#fff;font-weight:800;font-size:14px;padding:7px 14px;border-radius:8px}
-button.big-tpl:hover{background:#ff2bd6;color:#000}
+button.big-tpl,select.big-tpl{background:#2b1640;border:1px solid #ff2bd6;color:#fff;font-weight:800;font-size:14px;padding:7px 14px;border-radius:8px}
+button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 #lyric-lock.on{color:#ffd23f;border-color:#ffd23f}
 .tpl-pair{display:inline-flex;gap:6px;white-space:nowrap}
 .lyr-tools{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;border:1px solid #ff2bd6;border-radius:8px;padding:2px 6px}.lyr-tools #lyr-off{font:600 12px ui-monospace,monospace;color:#ffd6f5;min-width:118px;text-align:center}
+#preset-sel { appearance: none; cursor: pointer; padding-right: 14px; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9999; max-width: 80vw; padding: 10px 16px; border-radius: 10px; background: #2a0d1f; color: #fff; border: 1px solid #ff3fa4; font: 13px system-ui, sans-serif; box-shadow: 0 6px 30px #000a; }
+#toast.ok { background: #0d2a17; border-color: #3fff8a; }
