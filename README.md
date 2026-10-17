@@ -11,7 +11,7 @@ Every time:
 ```
 cd "/Users/chapo/Desktop/Claude Projects/redactedlive" && git pull && bun install && bun dev
 ```
-Opens http://localhost:8798.
+Opens http://localhost:4703.
 
 ## Use
 Drag pictures onto the stage, then hit 🎤 Mic / line-in (or drop a song file).
