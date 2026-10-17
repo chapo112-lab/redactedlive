@@ -1051,9 +1051,39 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
   selectTake(takes.length - 1); renderTakes(); showLyricLock(); tl.invalidate();
   const nl = tk.lyrics?.length ?? 0, open = tpl.slots.length - nl;
   status(`Imported "${tk.name}": ${nl} locked lyric cards${v916 ? ` (+${v916} vertical)` : ""}, ${open} open slots, ${tpl.looks.length} looks.` + (missing.length ? ` ${missing.length} card picture(s) not picked — they show as black.` : "") + (warn.length ? " (song mismatch accepted)" : ""));
-  if (missing.length && nl) alert(`${missing.length} of ${nl} lyric card pictures weren't in what you picked (e.g. ${missing[0]}).\n\nPick the template AND the card files together (or drop the whole preset folder).`);
+  if (missing.length && nl) askForCards(tk, missing);
   (window as any).__lastImport = { lyrics: nl, cards: found, cards916: v916, missing, warnings: warn };
 }
+/** Cards missing after import: offer a folder picker right away (needs a click, so it's a dialog button). */
+let cardsFor: Take | null = null;
+function askForCards(tk: Take, missing: string[]) {
+  cardsFor = tk;
+  const n = tk.lyrics?.length ?? 0;
+  $("cards-title").textContent = missing.length === n ? "Now pick the cards folder" : `${missing.length} cards still missing`;
+  $("cards-msg").textContent = `The template loaded (${n} lyric cards), but ${missing.length} card picture${missing.length === 1 ? "" : "s"} weren't picked (e.g. ${cardKey(missing[0]!)}). Pick the "cards" folder from the preset (any folder that has them works), or the preset zip.`;
+  const d = $<HTMLDialogElement>("cards-dlg"); if (!d.open) d.showModal();
+}
+async function addCards(raw: File[]) {
+  const tk = cardsFor ?? take; if (!tk?.lyrics?.length) return;
+  let files: File[]; try { files = await expandFiles(raw); } catch (e) { status("Couldn't open that zip: " + (e as Error).message); return; }
+  const byName = new Map(files.filter(isImage).map((f) => [cardKey(f.name), f]));
+  let found = 0, v916 = 0; const missing: string[] = [];
+  for (const l of tk.lyrics) {
+    const f = byName.get(cardKey(l.card));
+    if (f) { try { await putCard(f.name, f, true); found++; } catch { missing.push(l.card); } } else if (!lyricTex.has(cardKey(l.card))) missing.push(l.card);
+    const g = byName.get(card916(l.card)); if (g) { try { await putCard(g.name, g, true); v916++; } catch { /* skip */ } }
+  }
+  const li = (window as any).__lastImport; if (li) { li.cards = tk.lyrics.length - missing.length; li.missing = missing; li.cards916 = (li.cards916 || 0) + v916; }
+  status(`Loaded ${found} lyric card${found === 1 ? "" : "s"}${v916 ? ` (+${v916} vertical)` : ""}.` + (missing.length ? ` ${missing.length} still missing.` : " All cards in place ✓"));
+  tl.invalidate();
+  if (missing.length) askForCards(tk, missing); else { $<HTMLDialogElement>("cards-dlg").close(); cardsFor = null; }
+}
+const cardsDir = $<HTMLInputElement>("cardsdir"), cardsFiles = $<HTMLInputElement>("cardsfiles");
+$("cards-folder").onclick = () => cardsDir.click();
+$("cards-files").onclick = () => cardsFiles.click();
+$("cards-skip").onclick = () => { $<HTMLDialogElement>("cards-dlg").close(); cardsFor = null; };
+for (const inp of [cardsDir, cardsFiles]) inp.onchange = () => { if (inp.files?.length) void addCards([...inp.files]); inp.value = ""; };
+(window as any).__addCards = addCards;
 const tplInput = $<HTMLInputElement>("tplfile");
 $("import-tpl").onclick = () => { audio.unlock(); tplInput.click(); };
 tplInput.onchange = () => { if (tplInput.files?.length) void importTemplateFiles([...tplInput.files]); tplInput.value = ""; };
