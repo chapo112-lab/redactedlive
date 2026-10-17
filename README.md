@@ -75,3 +75,6 @@ All packs are refit to Kevin's Grok Bot Static framing: the subject's longest si
 
 ## Word Shapes
 More → Bloom → type 1–3 words. They become big letter shapes built from tiny copies of the words, in the GB palette and fit, and bloom on the beat (about half of appearances). Pick "Word Shapes only" to show just the words.
+
+## Speed check
+`python3 scripts/perf.py path/to/song.mp3` measures frame time (p95/avg), fps and scrub (seek) latency in headless Chrome and fails if anything regresses more than 10% vs `perf/baseline.json`. The on-screen HUD shows `fps · p95 ms per frame`.
