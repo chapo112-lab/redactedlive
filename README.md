@@ -31,6 +31,7 @@ Big picture, the **player** (▶/⏸, ⏹, seek, song name, 🎵 Load song, ❄ 
 | Static Phantom | Long trail of grainy ghosts; static only in the ghosts |
 | Neon Echo | Acid neon echoes with hearts bursting inside on beats |
 | Hard Contrast Ghost | Black and white hard-edge ghosts over the full-color picture |
+| Electric Edge | Outlines become thin wiggly electric lines; guitar range (800 Hz–5 kHz) makes them sizzle. Based on openmosh "Electric veins" |
 | Color Peel | Red/blue outlines peel and zap out on every beat |
 | Radial Shake Wild | Shake on every hit plus radial bursts and wild break-outs, no color shift |
 | Static Meltdown | Prism color + radial static + shake; the heaviest |

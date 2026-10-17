@@ -14,6 +14,7 @@ export interface FrameIn {
   burst: number;       // "Burst" pad envelope
   burstFired: boolean; // the Burst pad was pressed this frame
   bass: number; energy: number; hi: number;
+  mid: number;         // 800 Hz–5 kHz (guitars), smoothed
 }
 
 export interface PresetInstance {

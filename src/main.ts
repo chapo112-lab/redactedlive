@@ -169,12 +169,13 @@ setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; 
 let frozen = false;
 let mayhem = 0.45, beatCycle = true, beatsSinceSwap = 0, beatIndex = 0;
 let staticAmt = 0.5, staticOn = false, crackle = 0, buzz = 0, sBurst = 0, hiS = 0;
+let midS = 0;
 let hit = 0, burst = 0, burstFired = false, bassS = 0, energyS = 0, zoom = 1;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const swapEvery = (m: number) => (m < 0.2 ? 8 : m < 0.5 ? 4 : m < 0.8 ? 2 : 1);
 
 // ---------- Frame loop ----------
-const stats = { frozen: false, held: 0, pics: 0, preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
+const stats = { mid: 0, frozen: false, held: 0, pics: 0, preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
 (window as any).__live = stats;
 let last = performance.now(), fpsT = last, fpsN = 0;
 const t0 = performance.now();
@@ -193,13 +194,14 @@ function frame(nowMs: number) {
     if (beatCycle && !camOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
   }
   hiS = lerp(hiS, a.hi, 0.3);
+  midS = lerp(midS, a.mid, 1 - Math.exp(-dt / 0.25)); // sustained: ~¼ s
   if (a.hiHit) { crackle = 1; stats.crackles++; }
   if (a.beat) buzz = 1;
   crackle *= Math.exp(-dt / 0.09); buzz *= Math.exp(-dt / 0.08);
   sBurst = staticOn ? 1 : sBurst * Math.exp(-dt / 0.3);
   hit *= Math.exp(-dt / 0.16); burst *= Math.exp(-dt / 0.45); zoom = lerp(zoom, 1, 1 - Math.exp(-dt / 0.12));
   const h = Math.min(1, Math.max(hit, burst));
-  Object.assign(stats, { frozen, held: held.length, pics: pics.length, preset: preset.id, staticHi: +Math.max(crackle, hiS * 0.5).toFixed(3), bass: +bassS.toFixed(3), energy: +energyS.toFixed(3), hit: +h.toFixed(3), bpm: a.bpm,
+  Object.assign(stats, { mid: +midS.toFixed(3), frozen, held: held.length, pics: pics.length, preset: preset.id, staticHi: +Math.max(crackle, hiS * 0.5).toFixed(3), bass: +bassS.toFixed(3), energy: +energyS.toFixed(3), hit: +h.toFixed(3), bpm: a.bpm,
     songTime: audio.el ? +audio.el.currentTime.toFixed(2) : 0, songPaused: audio.el ? audio.el.paused : true });
   $("m-beat").style.width = h * 100 + "%"; $("m-bass").style.width = bassS * 100 + "%"; $("m-energy").style.width = energyS * 100 + "%";
   if (a.bpm) $("bpm").textContent = "BPM ~" + a.bpm;
@@ -217,7 +219,7 @@ function frame(nowMs: number) {
   pass(gl, progCover, srcTex, base, time);
   gl.uniform2f(progCover.u("u_res"), W, H); gl.uniform2f(progCover.u("u_img"), sw, sh); gl.uniform1f(progCover.u("u_zoom"), zoom);
   draw(gl);
-  const f: FrameIn = { gl, W, H, time, dt, base, mayhem, beat: a.beat, beatIndex, hit, burst, burstFired, bass: bassS, energy: energyS, hi: Math.max(hiS, crackle) };
+  const f: FrameIn = { gl, W, H, time, dt, base, mayhem, beat: a.beat, beatIndex, hit, burst, burstFired, bass: bassS, energy: energyS, hi: Math.max(hiS, crackle), mid: midS };
   burstFired = false;
   const out = instances[presetIdx]!.render(f);
   // Buzzy static → screen

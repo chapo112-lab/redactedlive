@@ -3,7 +3,7 @@
  * Beat = spectral flux in the low band above an adaptive threshold (mean + k·std
  * over the last ~1 s), with a refractory gap so one kick fires once.
  */
-export interface AudioFrame { hi: number; hiHit: boolean; beat: boolean; bass: number; energy: number; flux: number; bpm: number }
+export interface AudioFrame { mid: number; hi: number; hiHit: boolean; beat: boolean; bass: number; energy: number; flux: number; bpm: number }
 
 export class AudioEngine {
   ctx: AudioContext | null = null;
@@ -18,6 +18,7 @@ export class AudioEngine {
   private beatTimes: number[] = [];
   private bassAvg = 0.2;
   private hiAvg = 0.05;
+  private midAvg = 0.05;
   private prevHi = 0;
   private hiFluxHist: number[] = [];
   private lastHi = -1;
@@ -70,7 +71,7 @@ export class AudioEngine {
   }
 
   read(now: number): AudioFrame {
-    const out: AudioFrame = { hi: 0, hiHit: false, beat: false, bass: 0, energy: 0, flux: 0, bpm: 0 };
+    const out: AudioFrame = { mid: 0, hi: 0, hiHit: false, beat: false, bass: 0, energy: 0, flux: 0, bpm: 0 };
     const a = this.analyser;
     if (!a || !this.ctx) return out;
     a.getByteFrequencyData(this.freq);
@@ -86,6 +87,14 @@ export class AudioEngine {
       this.prevLow[i] = v;
     }
     bass /= lowEnd - 1;
+    // Mids (800 Hz–5 kHz): guitars, leads, distortion.
+    const m0 = Math.round(800 / hz), m1 = Math.round(5000 / hz);
+    let mid = 0;
+    for (let i = m0; i < m1; i++) mid += this.freq[i]! / 255;
+    mid /= Math.max(1, m1 - m0);
+    this.midAvg += (mid - this.midAvg) * 0.005;
+    // Absolute level matters too, so silence stays calm even after a long quiet stretch.
+    out.mid = Math.min(1, Math.max(0, (mid - 0.05) * 2.2) * 0.6 + Math.min(1, mid / Math.max(0.03, this.midAvg * 1.5)) * 0.4 * Math.min(1, mid * 10));
     // Highs (5–16 kHz): hats, zaps, sizzle.
     const h0 = Math.round(5000 / hz), h1 = Math.min(this.freq.length - 1, Math.round(16000 / hz));
     let hi = 0;

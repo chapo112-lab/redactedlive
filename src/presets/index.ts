@@ -9,10 +9,11 @@ import type { Preset } from "./types";
 import { ghostPeel } from "./ghost-peel";
 import { holoDrift, staticPhantom, neonEcho, hardContrastGhost } from "./ghost-looks";
 import { colorPeel } from "./color-peel";
+import { electricEdge } from "./electric-edge";
 import { prismRadialStatic, radialShakeWild, staticMeltdown } from "./breakout-looks";
 
 export const PRESETS: Preset[] = [
-  ghostPeel, prismRadialStatic, holoDrift, staticPhantom, neonEcho,
+  ghostPeel, prismRadialStatic, electricEdge, holoDrift, staticPhantom, neonEcho,
   hardContrastGhost, colorPeel, radialShakeWild, staticMeltdown,
 ];
 
@@ -20,6 +21,7 @@ export const PRESETS: Preset[] = [
 export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
   "ghost-peel": { emoji: "👻", a: "#00e5ff", b: "#ff2bd6" },
   "prism-radial-static": { emoji: "🌈", a: "#ff3d9a", b: "#00d5ee" },
+  "electric-edge": { emoji: "〰️", a: "#0a1a3a", b: "#7fd7ff" },
   "holo-drift": { emoji: "🫧", a: "#8a5cff", b: "#5cffd6" },
   "static-phantom": { emoji: "📺", a: "#ff8a00", b: "#3a1a00" },
   "neon-echo": { emoji: "💚", a: "#c6ff3a", b: "#ff3d8a" },
