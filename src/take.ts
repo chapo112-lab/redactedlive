@@ -9,7 +9,11 @@ export interface LookState { preset: string; pic: number; held: number[]; freeze
 export interface Lyric { id: number; start: number; end: number; words: string; card: string; background?: string; n?: number }
 export interface Take { version: 1; name: string; song: string; seed: number; start: LookState; events: Ev[];
   /** Locked lyric cards (from Import Template). Recording never touches these. */
-  lyrics?: Lyric[]; lyricsLocked?: boolean }
+  lyrics?: Lyric[]; lyricsLocked?: boolean;
+  /** Onset envelope (base64, 100 Hz) of the song the template was made on, for auto-align. */
+  align?: string;
+  /** Total seconds the lyric cards were shifted (auto-align + nudges), for display. */
+  lyricShift?: number }
 /** Lyric on screen at t (lyrics sorted by start). */
 export function lyricAt(l: Lyric[] | undefined, t: number): Lyric | null {
   if (!l || !l.length) return null;
@@ -54,3 +58,12 @@ export function loadTakes(song: string): Take[] {
   try { const l = JSON.parse(localStorage.getItem(key(song)) || "[]") as Take[]; for (const t of l) { for (const e of t.events) nextId = Math.max(nextId, e.id + 1); for (const y of t.lyrics ?? []) nextId = Math.max(nextId, y.id + 1); } return l; } catch { return []; }
 }
 export function saveTakes(song: string, takes: Take[]) { try { localStorage.setItem(key(song), JSON.stringify(takes)); } catch { /* full */ } }
+/** Shift every lyric card by dt seconds (never below 0). */
+export function shiftLyrics(tk: Take, dt: number) {
+  for (const l of tk.lyrics ?? []) { const len = l.end - l.start; l.start = Math.max(0, Math.round((l.start + dt) * 1000) / 1000); l.end = Math.round((l.start + len) * 1000) / 1000; }
+  tk.lyricShift = Math.round(((tk.lyricShift ?? 0) + dt) * 1000) / 1000;
+}
+/** Lyric to hold when nothing else can show: the last one that started at or before t. */
+export function lyricHold(l: Lyric[] | undefined, t: number): Lyric | null {
+  if (!l || !l.length) return null; let r: Lyric | null = null; for (const x of l) { if (x.start <= t + 1e-9) r = x; else break; } return r;
+}

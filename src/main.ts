@@ -14,7 +14,8 @@ import { exportMp4, canExport, preloadBrand, previewEnding } from "./export";
 import { Timeline, timecode } from "./timeline";
 import { buildTemplate, templateFileName, parseTemplate, songWarnings, templateToTake, cardKey, card916, TEMPLATE_EXT, type LiveTemplate } from "./template";
 import { saveCard, loadCard } from "./cardstore";
-import { lyricAt, stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
+import { onsetEnvelope, monoOf, envToB64, envFromB64, findShift } from "./align";
+import { lyricAt, lyricHold, shiftLyrics, stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
 import { barBeat } from "./hits";
 import { getSeed, setSeed, reroll } from "./rng";
 /** Studio hook: user moves get recorded (or edit the take at the playhead). Bound later. */
@@ -671,8 +672,8 @@ function editTake(fn: () => void, snap: string | null = snapTake()) {
 function afterEdit() { if (!take) return; saveTakes(songKey, takes); tl.invalidate(); lastApplied = -1; renderTakes(); showSel(); showUndo(); showLyricLock(); }
 // ---- Undo / redo: snapshots of the take (tiny JSON, so this is cheap) ----
 const undoStack: string[] = [], redoStack: string[] = [];
-const snapTake = () => (take ? JSON.stringify({ start: take.start, events: take.events, seed: take.seed, lyrics: take.lyrics ?? [], lyricsLocked: take.lyricsLocked }) : null);
-function restoreTake(js: string) { const o = JSON.parse(js); take!.start = o.start; take!.events = o.events; take!.seed = o.seed; take!.lyrics = o.lyrics; take!.lyricsLocked = o.lyricsLocked; setSeed(o.seed); if (tl.selLyric) tl.selLyric = take!.lyrics?.find((l) => l.id === tl.selLyric!.id) ?? null; if (tl.selected && !take!.events.some((e) => e.id === tl.selected!.id)) tl.selected = null; else if (tl.selected) tl.selected = take!.events.find((e) => e.id === tl.selected!.id)!; }
+const snapTake = () => (take ? JSON.stringify({ start: take.start, events: take.events, seed: take.seed, lyrics: take.lyrics ?? [], lyricsLocked: take.lyricsLocked, lyricShift: take.lyricShift ?? 0 }) : null);
+function restoreTake(js: string) { const o = JSON.parse(js); take!.start = o.start; take!.events = o.events; take!.seed = o.seed; take!.lyrics = o.lyrics; take!.lyricsLocked = o.lyricsLocked; take!.lyricShift = o.lyricShift ?? 0; setSeed(o.seed); if (tl.selLyric) tl.selLyric = take!.lyrics?.find((l) => l.id === tl.selLyric!.id) ?? null; if (tl.selected && !take!.events.some((e) => e.id === tl.selected!.id)) tl.selected = null; else if (tl.selected) tl.selected = take!.events.find((e) => e.id === tl.selected!.id)!; }
 function undo() { if (!take || !undoStack.length) return; redoStack.push(snapTake()!); restoreTake(undoStack.pop()!); afterEdit(); status("Undo"); }
 function redo() { if (!take || !redoStack.length) return; undoStack.push(snapTake()!); restoreTake(redoStack.pop()!); afterEdit(); status("Redo"); }
 function showUndo() { $<HTMLButtonElement>("undo").disabled = !undoStack.length; $<HTMLButtonElement>("redo").disabled = !redoStack.length; }
@@ -929,7 +930,7 @@ function currentTemplate() {
   if (!analysis || !take) return null;
   const a = analysis;
   return buildTemplate({
-    take, songName: songKey, grid: a.grid, fps: exportFps, appVersion: __APP_VERSION__,
+    take, songName: songKey, grid: a.grid, fps: exportFps, appVersion: __APP_VERSION__, alignEnv: (() => { const e = songEnv(); return e ? envToB64(e) : undefined; })(),
     presetName: (id) => PRESETS.find((p) => p.id === id)?.name ?? id,
     picNames: pics.map((p, i) => p.name ?? p.def?.split("/").pop() ?? `picture-${i + 1}`),
     ctx: { duration: songDur(), picCount: pics.length, swapEvery,
@@ -959,8 +960,13 @@ const lyricTex = new Map<string, CardTex>();
 let lyricShown: { words: string; start: number } | null = null;
 let pendingTpl: { tpl: LiveTemplate; files: File[] } | null = null;
 function drawLyric(t: number) {
-  const l = t >= 0 && take?.lyrics?.length ? lyricAt(take.lyrics, t) : null;
-  lyricShown = l ? { words: l.words, start: l.start } : null;
+  let l = t >= 0 && take?.lyrics?.length ? lyricAt(take.lyrics, t) : null;
+  // No pictures to fill open slots: hold the previous lyric card (black before the first) — never the placeholder.
+  const holding = !l && !!take?.lyrics?.length && !pics.length && !camOn && !fwOn;
+  if (holding) l = lyricHold(take!.lyrics, t);
+  lyricShown = l && !holding ? { words: l.words, start: l.start } : null;
+  const lg = (window as any).__lyrLog as any[] | undefined; if (lg && !offline && audio.el && !audio.el.paused) lg.push({ t, w: lyricShown?.words ?? null, hold: holding ? l?.words ?? "black" : null, wall: performance.now() });
+  if (holding && !l) { blackFrame(); return; }
   if (!l || frozen && !offline) return;
   const tx = (vertical ? lyricTex.get(card916(l.card)) : undefined) ?? lyricTex.get(cardKey(l.card));
   const P = progCard;
@@ -968,10 +974,31 @@ function drawLyric(t: number) {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tx ? tx.t : placeholderPic?.t ?? null);
   gl.uniform1i(P.u("u_texture"), 0); gl.uniform1f(P.u("u_flipY"), 1);
   gl.uniform2f(P.u("u_res"), W, H); gl.uniform2f(P.u("u_img"), tx?.w ?? 16, tx?.h ?? 9);
-  const bg = l.background ?? (tx ? "" : "#000000");
+  const bg = l.background ?? (tx && !holding ? "" : "#000000");
   gl.uniform1f(P.u("u_bgOn"), bg ? 1 : 0); if (bg) { const n = parseInt(bg.slice(1), 16) || 0; gl.uniform3f(P.u("u_bg"), ((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   draw(gl); gl.disable(gl.BLEND);
+}
+function blackFrame() { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+// ---- Auto-align (onset envelope cross-correlation) ----
+let envCache: { buf: AudioBuffer; env: Uint8Array } | null = null;
+function songEnv(): Uint8Array | null {
+  if (!analysis) return null;
+  if (envCache?.buf !== analysis.buffer) envCache = { buf: analysis.buffer, env: onsetEnvelope(monoOf(analysis.buffer), analysis.buffer.sampleRate) };
+  return envCache.env;
+}
+/** Shift the take so the template's song lines up with the loaded file. Returns the shift (s) or null. */
+function autoAlign(tk: Take, alsoMoves: boolean): { shift: number; score: number } | null {
+  const se = songEnv(); if (!tk.align || !se) return null;
+  const r = findShift(envFromB64(tk.align), se);
+  (window as any).__lastAlign = r;
+  if (r.score < 0.2) return r;
+  const cur = tk.lyricShift ?? 0, dt = Math.round((r.shift - cur) * 1000) / 1000;
+  if (Math.abs(dt) >= 0.015) {
+    shiftLyrics(tk, dt);
+    if (alsoMoves) for (const e of tk.events) e.t = Math.max(0, e.t + dt);
+  }
+  return r;
 }
 async function cardTexture(b: Blob): Promise<CardTex> {
   const bmp = await createImageBitmap(b, { premultiplyAlpha: "none" });
@@ -1036,7 +1063,9 @@ async function importTemplateFiles(raw: File[]) {
   await applyTemplate(tpl, files);
 }
 async function applyTemplate(tpl: LiveTemplate, files: File[]) {
-  const warn = songWarnings(tpl, songKey, songDur());
+  let warn = songWarnings(tpl, songKey, songDur());
+  // With an envelope in the template, auto-align handles different renders; only warn on a name mismatch.
+  if (tpl.align) warn = warn.filter((w) => !w.startsWith("Song length"));
   if (warn.length && !confirm(warn.join("\n") + "\n\nImport anyway?")) { status("Import cancelled."); return; }
   if (recording) stopRec();
   const byName = new Map(files.filter(isImage).map((f) => [cardKey(f.name), f]));
@@ -1047,10 +1076,12 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
     if (f) { try { await putCard(f.name, f, true); found++; } catch { missing.push(l.card); } } else missing.push(l.card);
     const g = byName.get(card916(l.card)); if (g) { try { await putCard(g.name, g, true); v916++; } catch { /* skip */ } }
   }
+  const al = autoAlign(tk, true);
+  const alMsg = !tk.align ? "" : !al ? "" : al.score < 0.2 ? " Auto-align: couldn't match this song confidently — use the Lyrics offset buttons." : ` Auto-aligned ${al.shift >= 0 ? "+" : ""}${al.shift.toFixed(2)} s (match ${(al.score * 100).toFixed(0)}%).`;
   takes.push(tk); saveTakes(songKey, takes); renderTakes();
   selectTake(takes.length - 1); renderTakes(); showLyricLock(); tl.invalidate();
   const nl = tk.lyrics?.length ?? 0, open = tpl.slots.length - nl;
-  status(`Imported "${tk.name}": ${nl} locked lyric cards${v916 ? ` (+${v916} vertical)` : ""}, ${open} open slots, ${tpl.looks.length} looks.` + (missing.length ? ` ${missing.length} card picture(s) not picked — they show as black.` : "") + (warn.length ? " (song mismatch accepted)" : ""));
+  status(`Imported "${tk.name}": ${nl} locked lyric cards${v916 ? ` (+${v916} vertical)` : ""}, ${open} open slots, ${tpl.looks.length} looks.` + (missing.length ? ` ${missing.length} card picture(s) not picked — they show as black.` : "") + (warn.length ? " (song mismatch accepted)" : "") + alMsg);
   if (missing.length && nl) askForCards(tk, missing);
   (window as any).__lastImport = { lyrics: nl, cards: found, cards916: v916, missing, warnings: warn };
 }
@@ -1091,7 +1122,10 @@ tplInput.onchange = () => { if (tplInput.files?.length) void importTemplateFiles
 // ---- Lock / unlock + editing lyric cards ----
 function showLyricLock() {
   const b = $<HTMLButtonElement>("lyric-lock"), has = !!take?.lyrics?.length;
-  b.hidden = !has; if (!has) return;
+  b.hidden = !has; $("lyr-tools").hidden = !has; if (!has) return;
+  const sh = take!.lyricShift ?? 0; $("lyr-off").textContent = `Lyrics ${sh >= 0 ? "+" : "−"}${Math.abs(sh).toFixed(3)} s`;
+  $<HTMLButtonElement>("lyr-auto").disabled = !take!.align;
+  $("lyr-auto").title = take!.align ? "Line the lyric cards up with the vocals of the loaded song" : "This template has no song fingerprint (re-export it, or nudge by hand)";
   const lk = take!.lyricsLocked !== false;
   b.textContent = lk ? "🔒 Lyrics locked" : "🔓 Lyrics unlocked"; b.classList.toggle("on", !lk);
   b.title = lk ? "Lyric cards can't be moved or deleted. Click to unlock." : "You can drag or delete lyric cards now. Click to lock.";
@@ -1107,3 +1141,26 @@ tl.onLyricDrag = (l, start, done) => {
   if (audio.el?.paused) seekTo(l.start);
 };
 showLyricLock();
+
+// ---- Lyrics offset: nudge the whole lyric lane ----
+function nudgeLyrics(dt: number) { if (!take?.lyrics?.length) return; editTake(() => shiftLyrics(take!, dt)); status(`Lyrics offset ${(take.lyricShift ?? 0) >= 0 ? "+" : ""}${(take.lyricShift ?? 0).toFixed(3)} s`); }
+$("lyr-m1f").onclick = () => nudgeLyrics(-1 / exportFps);
+$("lyr-m10").onclick = () => nudgeLyrics(-0.01);
+$("lyr-p10").onclick = () => nudgeLyrics(0.01);
+$("lyr-p1f").onclick = () => nudgeLyrics(1 / exportFps);
+$("lyr-auto").onclick = () => {
+  if (!take?.lyrics?.length) return;
+  let r: ReturnType<typeof autoAlign> = null; const tk = take;
+  editTake(() => { r = autoAlign(tk, false); });
+  const rr = r as { shift: number; score: number } | null;
+  status(!rr ? "No song fingerprint in this template — nudge by hand." : rr.score < 0.2 ? `Couldn't match confidently (${(rr.score * 100).toFixed(0)}%) — nudge by hand.` : `Auto-aligned: lyrics ${rr.shift >= 0 ? "+" : ""}${rr.shift.toFixed(2)} s (match ${(rr.score * 100).toFixed(0)}%)`);
+};
+let laneSnap: string | null = null, laneDt = 0;
+tl.onLaneDrag = (dt, done) => {
+  if (!take?.lyrics?.length) return;
+  if (laneSnap === null) { laneSnap = snapTake(); laneDt = 0; }
+  const step = Math.round((dt - laneDt) * 1000) / 1000; if (step) { shiftLyrics(take, step); laneDt += step; }
+  tl.invalidate(); showLyricLock();
+  if (done) { const sn = laneSnap; laneSnap = null; if (Math.abs(laneDt) > 1e-6) editTake(() => {}, sn); }
+};
+(window as any).__nudgeLyrics = nudgeLyrics;

@@ -104,3 +104,23 @@ test.if(existsSync(REAL))("real Rust Belt Halo preset: 36 locked lyric cards at 
   const out = overlayLyrics([{ n: 1, start: 0, end: p.song.duration, length: p.song.duration, startBar: "", endBar: "", pic: 0 }], tk.lyrics!, true, () => "");
   expect(out.filter((s) => s.type === "lyric").length).toBe(36);
 });
+
+import { onsetEnvelope, findShift } from "../src/align";
+import { shiftLyrics, lyricHold } from "../src/take";
+test("auto-align finds a 1.5 s lead-in", () => {
+  const sr = 8000, n = sr * 30, x = new Float32Array(n);
+  let r = 7; const rnd = () => ((r = (r * 1103515245 + 12345) >>> 0) / 4294967296) - 0.5;
+  for (let k = 0; k < 60; k++) { const at = Math.floor((0.3 + k * 0.41 + (k % 3) * 0.07) * sr); for (let i = 0; i < 800 && at + i < n; i++) x[at + i] = rnd() * Math.exp(-i / 300); }
+  const y = new Float32Array(n + sr * 1.5); y.set(x, sr * 1.5);
+  const r1 = findShift(onsetEnvelope(x, sr), onsetEnvelope(y, sr));
+  expect(Math.abs(r1.shift - 1.5)).toBeLessThan(0.011); expect(r1.score).toBeGreaterThan(0.5);
+});
+test("open slots get seeded random pictures; lyrics shift + hold", () => {
+  const tpl = parseTemplate(JSON.stringify({ format: "redacted.liveTemplate", version: 1, take: { seed: 3 }, song: { name: "s", duration: 10 }, slots: [
+    { n: 1, start: 0, end: 2, pic: -1, type: "picture" }, { n: 2, start: 2, end: 3, pic: -1, type: "lyric", words: "a", card: "a.png" }, { n: 3, start: 3, end: 10, pic: -1, type: "picture" }] }));
+  const a = templateToTake(tpl, { song: "s", name: "x", picCount: 5, base }), b = templateToTake(tpl, { song: "s", name: "x", picCount: 5, base });
+  const pe = a.events.filter((e) => e.type === "pic"); expect(pe.length).toBe(2); expect(a.start.cycle).toBe(true);
+  expect(pe.map((e) => e.v)).toEqual(b.events.filter((e) => e.type === "pic").map((e) => e.v));
+  shiftLyrics(a, 0.25); expect(a.lyrics![0]!.start).toBe(2.25); expect(a.lyrics![0]!.end).toBe(3.25); expect(a.lyricShift).toBe(0.25);
+  expect(lyricHold(a.lyrics, 5)!.words).toBe("a"); expect(lyricHold(a.lyrics, 1)).toBeNull();
+});

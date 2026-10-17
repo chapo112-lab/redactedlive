@@ -31,6 +31,8 @@ export interface LiveTemplate {
   slots: TplSlot[];
   looks: TplLook[];
   effects: TplEffect[];
+  /** Optional onset envelope of the song (100 Hz, base64 bytes) so another render can be auto-aligned. */
+  align?: { rate: number; env: string };
 }
 
 export interface CutCtx {
@@ -81,7 +83,7 @@ export function computeCuts(take: Take, ctx: CutCtx): { t: number; pic: number }
 
 export function buildTemplate(o: {
   take: Take; songName: string; grid: BeatGrid; ctx: CutCtx; fps: number; appVersion: string;
-  presetName(id: string): string; picNames?: string[]; now?: Date;
+  presetName(id: string): string; picNames?: string[]; now?: Date; alignEnv?: string;
 }): LiveTemplate {
   const { take, grid, ctx } = o, D = r3(ctx.duration), bb = (t: number) => barBeat(grid, t);
   const cuts = computeCuts(take, ctx);
@@ -120,6 +122,7 @@ export function buildTemplate(o: {
     fps: o.fps,
     pictures: { count: ctx.picCount, names: o.picNames ?? [] },
     slots, looks, effects,
+    ...(o.alignEnv ? { align: { rate: 100, env: o.alignEnv } } : {}),
   };
 }
 
@@ -179,6 +182,14 @@ export function templateToTake(tpl: LiveTemplate, o: { song: string; name: strin
   const picSlots = tpl.slots.filter((s) => (s.type ?? "picture") === "picture" && s.pic >= 0);
   const exactCuts = picSlots.length > 0 && o.picCount > 0;
   if (exactCuts) { start.cycle = false; start.pic = picSlots[0]!.pic % o.picCount; for (const s of picSlots) add(s.start, "pic", s.pic % o.picCount); }
+  else if (o.picCount > 0) {
+    // Open slots: seeded random pictures (same every import), beat cycle keeps them moving.
+    start.cycle = true; let r = ((tpl.take?.seed ?? 1) * 2654435761) >>> 0;
+    const rnd = () => { r = (r * 1664525 + 1013904223) >>> 0; return r / 4294967296; };
+    const open = tpl.slots.filter((s) => (s.type ?? "picture") === "picture");
+    start.pic = Math.floor(rnd() * o.picCount);
+    for (const s of open) add(s.start, "pic", Math.floor(rnd() * o.picCount));
+  }
   for (const e of tpl.effects) {
     if (e.type === "burst") add(e.t, "burst", 1);
     else if (e.type === "freeze" || e.type === "static" || e.type === "bloom") { add(e.t, e.type, true); if (e.until != null) add(e.until, e.type, false); }
@@ -191,7 +202,9 @@ export function templateToTake(tpl: LiveTemplate, o: { song: string; name: strin
     if (s.background) l.background = s.background; return l;
   }).sort((a, b) => a.start - b.start);
   const locked = tpl.slots.some((s) => s.type === "lyric") ? tpl.slots.filter((s) => s.type === "lyric").every((s) => s.locked !== false) : true;
-  return { version: 1, name: o.name, song: o.song, seed: tpl.take?.seed ?? 1, start, events: sortEvents(ev), lyrics, lyricsLocked: locked };
+  const tk: Take = { version: 1, name: o.name, song: o.song, seed: tpl.take?.seed ?? 1, start, events: sortEvents(ev), lyrics, lyricsLocked: locked };
+  if (tpl.align?.env && (tpl.align.rate ?? 100) === 100) tk.align = tpl.align.env;
+  return tk;
 }
 /** Card file key: the base name, so "cards/001-x.png" matches "001-x.png" from any folder. */
 export const cardKey = (p: string) => p.split(/[\\/]/).pop()!.toLowerCase();
