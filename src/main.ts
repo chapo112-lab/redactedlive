@@ -1152,6 +1152,8 @@ async function rescueCardPictures() {
 /** Cards missing after import: offer a folder picker right away (needs a click, so it's a dialog button). */
 let cardsFor: Take | null = null;
 function askForCards(tk: Take, missing: string[]) {
+  // Never pop up by itself on page load — only right after the user picked/dropped something.
+  if (!(navigator as any).userActivation?.hasBeenActive) { status(`${missing.length} lyric card picture(s) missing — choose 🎁 Presets → ${tk.name.replace(/ \(imported\)$/, "")} or 📥 Import Template.`); return; }
   cardsFor = tk;
   const n = tk.lyrics?.length ?? 0;
   $("cards-title").textContent = missing.length === n ? "Now pick the cards folder" : `${missing.length} cards still missing`;
@@ -1219,8 +1221,8 @@ async function loadPreset(p: PresetInfo) {
   const cards = await Promise.all(p.cards.map((u) => get(u).catch((e) => { fails.push((e as Error).message); return null; })));
   for (const c of cards) if (c) files.push(c);
   (window as any).__presetFetch = { ok: files.length - 1, failed: fails.length };
-  if (fails.length) toast(`Preset "${p.name}": ${fails.length} of ${p.cards.length} card files failed to download (${fails[0]}). Stop the old server (Ctrl+C), run the update command again, then Cmd+Shift+R.`);
   await importTemplateFiles(files);
+  if (fails.length) { const m = `Preset "${p.name}": ${fails.length} of ${p.cards.length} card files failed to download (${fails[0]}). Stop the old server (Ctrl+C), run the update command again, then Cmd+Shift+R.`; toast(m); status(m); }
 }
 const presetSel = $<HTMLSelectElement>("preset-sel");
 presetSel.onchange = () => {

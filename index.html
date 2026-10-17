@@ -23,7 +23,7 @@
         <div id="song-name">No song loaded</div>
         <div id="seek-row"><input id="seek" type="range" min="0" max="1000" value="0" /><span id="time">0:00 / 0:00</span></div>
       </div>
-      <button id="load-song">🎵 Load song</button>
+      <button id="load-song">🎵 Load song</button><select id="preset-sel" class="big-tpl" title="Built-in presets (template + lyric cards, no picking). Drop new ones in public/presets/ or ~/redacted-presets"><option value="">🎁 Presets…</option></select>
       <button id="hits-on" title="What triggers the visuals">Hits on: Kick</button>
       <button id="aspect" title="Wide / vertical">🖥 16:9</button>
       <label class="vol" title="Volume">🔊<input id="volume" type="range" min="0" max="1" step="0.01" value="1"></label>
@@ -42,7 +42,7 @@
         <span id="sel-info" hidden></span>
         <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part · I / O marks</span>
         <button id="export" title="Export MP4 (⌘/Ctrl-E)">Export</button>
-        <span class="tpl-pair"><select id="preset-sel" class="big-tpl" title="Built-in presets (template + lyric cards, no picking). Drop new ones in public/presets/ or ~/redacted-presets"><option value="">🎁 Presets…</option></select><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick the preset .zip, or the .json — Live then asks for the cards folder)">📥 Import Template</button>
+        <span class="tpl-pair"><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick the preset .zip, or the .json — Live then asks for the cards folder)">📥 Import Template</button>
         <button id="export-tpl" class="big-tpl" title="Save this take's cuts, looks and lyric cards as a template for redactedMosh">📤 Export Template</button></span>
         <button id="lyric-lock" class="ghost" hidden>🔒 Lyrics locked</button>
         <span id="lyr-tools" class="lyr-tools" hidden title="Move all lyric cards earlier/later (or Shift-drag the LYRICS lane)"><button id="lyr-m1f" class="ghost">−1f</button><button id="lyr-m10" class="ghost">−10ms</button><span id="lyr-off">Lyrics +0.000 s</span><button id="lyr-p10" class="ghost">+10ms</button><button id="lyr-p1f" class="ghost">+1f</button><button id="lyr-auto" class="ghost">🎯 Auto-align</button></span>
