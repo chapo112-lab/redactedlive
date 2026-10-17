@@ -42,10 +42,10 @@
         <span id="sel-info" hidden></span>
         <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part · I / O marks</span>
         <button id="export" title="Export MP4 (⌘/Ctrl-E)">Export</button>
-        <span class="tpl-pair"><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick them together, or drop the preset folder / zip anywhere)">📥 Import Template</button>
+        <span class="tpl-pair"><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick the preset .zip, or the .json — Live then asks for the cards folder)">📥 Import Template</button>
         <button id="export-tpl" class="big-tpl" title="Save this take's cuts, looks and lyric cards as a template for redactedMosh">📤 Export Template</button></span>
         <button id="lyric-lock" class="ghost" hidden>🔒 Lyrics locked</button>
-        <input id="tplfile" class="vh" type="file" multiple accept=".json,.rmtemplate.json,application/json,image/*,.zip,audio/*,.mp3,.wav,.m4a" />
+        <input id="tplfile" class="vh" type="file" multiple accept=".json,.rmtemplate.json,application/json,image/*,.zip,application/zip,application/x-zip-compressed,audio/*,.mp3,.wav,.m4a" />
         <span class="zoom"><button id="zoom-out" class="ghost" title="Zoom out (−)">−</button><button id="zoom-fit" class="ghost" title="Whole song">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (+)">+</button></span>
       </div>
       <div id="timeline"></div>
@@ -109,6 +109,17 @@
     </details>
   </aside>
 </div>
+<dialog id="cards-dlg">
+  <h3 id="cards-title">Now pick the cards folder</h3>
+  <p id="cards-msg" class="dim"></p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button id="cards-folder" class="big-tpl">📁 Now pick the cards folder</button>
+    <button id="cards-files" class="ghost">Pick card files / zip instead</button>
+    <button id="cards-skip" class="ghost">Skip (cards show black)</button>
+  </div>
+  <input id="cardsdir" class="vh" type="file" webkitdirectory multiple />
+  <input id="cardsfiles" class="vh" type="file" multiple accept="image/*,.zip,application/zip" />
+</dialog>
 <dialog id="export-dlg">
   <h2>Export video</h2>
   <label>Part<select id="exp-range"></select></label>

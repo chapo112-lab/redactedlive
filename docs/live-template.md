@@ -96,7 +96,7 @@ adding fields is not a breaking change. Removing or renaming one bumps `version`
 
 ## Import Template (in redactedLive)
 **📥 Import Template** (studio bar, next to Export Template) loads a template as a new take.
-Pick the `.rmtemplate.json` **and** its card files together (multi-select), or drop the whole
+Pick the preset `.zip` (as sent), or the `.json` alone — Live then shows **Now pick the cards folder** (folder picker; cards match by file name, any path). Or multi-select json + cards, or drop the whole
 preset folder or a `.zip` anywhere on the window. If the song file is in the pick/zip it
 loads first; otherwise Live asks for the song and imports when it's analyzed. A song name or
 length mismatch shows a warning; you can import anyway.
