@@ -89,3 +89,19 @@ select{font:inherit;color:var(--ink);background:#05060a;border:1px solid var(--l
 .tile.starred { box-shadow: 0 0 0 2px #f5c518 inset, 0 0 12px rgba(245, 197, 24, 0.35); position: relative; }
 .tile.starred::after { content: "★"; position: absolute; top: 4px; right: 6px; color: #f5c518; font-size: 14px; text-shadow: 0 0 4px #000; }
 #words{flex:1 1 100%;padding:8px 10px;border-radius:10px;border:1px solid #333;background:#111;color:#fff;font:inherit}
+/* ---- Studio ---- */
+#left{grid-template-rows:1fr auto auto auto}
+#studio{padding:8px 10px;display:grid;gap:6px}
+#studio.recording{border-color:#ff2e88;box-shadow:0 0 0 1px #ff2e8855 inset}
+#transport{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#transport button,#transport select{padding:6px 10px;font-size:13px}
+#transport select{font:inherit;color:inherit;background:#232b3d;border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+#rec{color:#ff2e88;font-weight:700;border-color:#ff2e8866}
+#rec.on{background:#ff2e88;color:#fff;border-color:#ff2e88;animation:recpulse 1s infinite}
+@keyframes recpulse{50%{box-shadow:0 0 14px #ff2e88}}
+#clock{font:700 18px/1 ui-monospace,Menlo,monospace;letter-spacing:.02em;min-width:180px;color:#e6e8ee}
+#keys-hint{margin:0;flex:1;min-width:120px}
+#transport .zoom{display:flex;gap:2px}
+#transport .zoom button{padding:4px 9px}
+#timeline{position:relative;height:176px;border-radius:8px;overflow:hidden;background:#101216}
+#timeline canvas{position:absolute;inset:0}
