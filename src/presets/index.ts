@@ -10,12 +10,16 @@ import { ghostPeel } from "./ghost-peel";
 import { holoDrift, staticPhantom, neonEcho, hardContrastGhost } from "./ghost-looks";
 import { colorPeel } from "./color-peel";
 import { electricEdge } from "./electric-edge";
+import { softFlash } from "./soft-flash";
 import { prismRadialStatic, radialShakeWild, staticMeltdown } from "./breakout-looks";
 
 export const PRESETS: Preset[] = [
   ghostPeel, prismRadialStatic, electricEdge, holoDrift, staticPhantom, neonEcho,
-  hardContrastGhost, colorPeel, radialShakeWild, staticMeltdown,
+  hardContrastGhost, colorPeel, radialShakeWild, staticMeltdown, softFlash,
 ];
+
+/** Starred presets: pinned first on the board with a ⭐, ahead of everything else. */
+export const STARRED = new Set<string>(["soft-flash"]);
 
 /** Board tile art: an emoji plus a two-color animated gradient. */
 export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
@@ -28,6 +32,7 @@ export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
   "hard-contrast-ghost": { emoji: "◐", a: "#ffffff", b: "#111111" },
   "color-peel": { emoji: "🔴", a: "#ff2a2a", b: "#0059ff" },
   "radial-shake-wild": { emoji: "💥", a: "#ff2a2a", b: "#ffb020" },
+  "soft-flash": { emoji: "⭐", a: "#ffb3d1", b: "#7fd7ff" },
   "static-meltdown": { emoji: "⚡", a: "#c84bff", b: "#ff3d8a" },
 };
 export type { Preset, FrameIn } from "./types";

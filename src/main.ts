@@ -2,7 +2,7 @@ import { COVER, STATIC } from "./shaders";
 import { AudioEngine } from "./audio";
 import { analyzeSong, HitCursor, BANDS, type Band, type HitMap } from "./hits";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
-import { PRESETS, ICONS, type FrameIn } from "./presets";
+import { PRESETS, ICONS, STARRED, type FrameIn } from "./presets";
 import { Bloom, loadPacks, type Tone } from "./bloom";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -381,6 +381,22 @@ function vote(id: string, v: "keep" | "hide") {
 }
 function renderBoard() {
   const board = $("board"); board.innerHTML = "";
+  const tileFor = (p: (typeof PRESETS)[number], i: number) => {
+    const hidden = votes[p.id] === "hide";
+    const ic = ICONS[p.id] ?? { emoji: "✨", a: "#2b5cff", b: "#ff2bd6" };
+    const t = document.createElement("div");
+    t.className = "tile" + (STARRED.has(p.id) ? " starred" : "") + (i === presetIdx ? " on" : "") + (votes[p.id] === "keep" ? " kept" : "") + (hidden ? " hidden-tile" : "");
+    t.id = "preset-" + p.id; t.title = p.blurb;
+    t.style.setProperty("--a", ic.a); t.style.setProperty("--b", ic.b);
+    t.innerHTML = `<div class="art"><span>${ic.emoji}</span></div><div class="name">${p.name}</div>
+      <div class="votes"><button class="keep" title="Keep">👍</button><button class="hide" title="${hidden ? "Unhide" : "Hide"}">${hidden ? "↩" : "👎"}</button></div>`;
+    t.addEventListener("click", () => setPreset(i));
+    t.querySelector(".keep")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "keep"); });
+    t.querySelector(".hide")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "hide"); });
+    return t;
+  };
+  // Starred presets are pinned first, ahead of the Bloom template.
+  PRESETS.forEach((p, i) => { if (STARRED.has(p.id) && (votes[p.id] !== "hide" || showHidden)) board.appendChild(tileFor(p, i)); });
   const fwTile = document.createElement("div");
   fwTile.className = "tile template" + (fwOn ? " on" : ""); fwTile.id = "tpl-fireworks";
   fwTile.title = "Pictures bloom toward you, place to place on the beat (with Electric Edge)";
@@ -393,18 +409,8 @@ function renderBoard() {
   let hiddenCount = 0;
   for (const { p, i } of order) {
     const hidden = votes[p.id] === "hide"; if (hidden) hiddenCount++;
-    if (hidden && !showHidden) continue;
-    const ic = ICONS[p.id] ?? { emoji: "✨", a: "#2b5cff", b: "#ff2bd6" };
-    const t = document.createElement("div");
-    t.className = "tile" + (i === presetIdx ? " on" : "") + (votes[p.id] === "keep" ? " kept" : "") + (hidden ? " hidden-tile" : "");
-    t.id = "preset-" + p.id; t.title = p.blurb;
-    t.style.setProperty("--a", ic.a); t.style.setProperty("--b", ic.b);
-    t.innerHTML = `<div class="art"><span>${ic.emoji}</span></div><div class="name">${p.name}</div>
-      <div class="votes"><button class="keep" title="Keep">👍</button><button class="hide" title="${hidden ? "Unhide" : "Hide"}">${hidden ? "↩" : "👎"}</button></div>`;
-    t.addEventListener("click", () => setPreset(i));
-    t.querySelector(".keep")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "keep"); });
-    t.querySelector(".hide")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "hide"); });
-    board.appendChild(t);
+    if (STARRED.has(p.id) || (hidden && !showHidden)) continue;
+    board.appendChild(tileFor(p, i));
   }
   const link = $("show-hidden");
   link.textContent = hiddenCount ? (showHidden ? "Hide the hidden ones" : `Show hidden (${hiddenCount})`) : "";
