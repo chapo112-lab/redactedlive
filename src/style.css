@@ -105,3 +105,6 @@ select{font:inherit;color:var(--ink);background:#05060a;border:1px solid var(--l
 #transport .zoom button{padding:4px 9px}
 #timeline{position:relative;height:176px;border-radius:8px;overflow:hidden;background:#101216}
 #timeline canvas{position:absolute;inset:0}
+#sel-info{flex:1;font-size:12px;white-space:nowrap;overflow:hidden;display:flex;gap:8px;align-items:center}
+#sel-info button{padding:3px 8px;font-size:12px}
+button:disabled{opacity:.35;cursor:default}
