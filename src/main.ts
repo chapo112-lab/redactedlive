@@ -1123,7 +1123,18 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
   selectTake(takes.length - 1); renderTakes(); showLyricLock(); tl.invalidate();
   const nl = tk.lyrics?.length ?? 0, open = tpl.slots.length - nl;
   status(`Imported "${tk.name}": ${nl} locked lyric cards${v916 ? ` (+${v916} vertical)` : ""}, ${open} open slots, ${tpl.looks.length} looks.` + (missing.length ? ` ${missing.length} card picture(s) not picked — they show as black.` : "") + (warn.length ? " (song mismatch accepted)" : "") + alMsg);
-  if (missing.length && nl) askForCards(tk, missing);
+  if (missing.length && nl) {
+    await presetsReady;
+    const pr = presetList.find((p) => p.name.toLowerCase() === tpl.song.name.toLowerCase());
+    if (pr) {
+      status(`Fetching the ${missing.length} missing cards from the "${pr.name}" preset…`);
+      const fails: string[] = [], got: File[] = [];
+      await Promise.all(pr.cards.map(async (u) => { try { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} for ${decodeURIComponent(u.split("/").pop()!)}`); got.push(new File([await r.blob()], decodeURIComponent(u.split("/").pop()!), { type: "image/png" })); } catch (e) { fails.push((e as Error).message); } }));
+      if (fails.length) toast(`Preset "${pr.name}": ${fails.length} card files failed to download (${fails[0]}).`);
+      if (got.length) { cardsFor = tk; await addCards(got); cardsFor = null; return; }
+    }
+    askForCards(tk, missing);
+  }
   (window as any).__lastImport = { lyrics: nl, cards: found, cards916: v916, missing, warnings: warn };
 }
 /** File names (lower-case, any folder) of the current take's lyric cards, 16:9 and 9:16. */
@@ -1204,8 +1215,11 @@ async function loadPreset(p: PresetInfo) {
   toast(`Loading preset "${p.name}"…`, true); status(`Loading preset "${p.name}"…`);
   const get = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} for ${decodeURIComponent(u.split("/").pop()!)}`); return new File([await r.blob()], decodeURIComponent(u.split("/").pop()!), { type: r.headers.get("content-type") || "" }); };
   const files: File[] = [await get(p.template)];
-  const cards = await Promise.all(p.cards.map((u) => get(u).catch(() => null)));
+  const fails: string[] = [];
+  const cards = await Promise.all(p.cards.map((u) => get(u).catch((e) => { fails.push((e as Error).message); return null; })));
   for (const c of cards) if (c) files.push(c);
+  (window as any).__presetFetch = { ok: files.length - 1, failed: fails.length };
+  if (fails.length) toast(`Preset "${p.name}": ${fails.length} of ${p.cards.length} card files failed to download (${fails[0]}). Stop the old server (Ctrl+C), run the update command again, then Cmd+Shift+R.`);
   await importTemplateFiles(files);
 }
 const presetSel = $<HTMLSelectElement>("preset-sel");
@@ -1215,7 +1229,8 @@ presetSel.onchange = () => {
   const p = presetList[+v]; if (v === "" || !p) return;
   loadPreset(p).catch((e) => { const m = `Couldn't load preset "${p.name}": ${(e as Error)?.message || e}`; status(m); toast(m); });
 };
-void loadPresetList();
+let presetsReady: Promise<void> = loadPresetList();
+{ const v = document.createElement("div"); v.id = "app-version"; v.textContent = "v" + __APP_VERSION__; v.title = "redactedLive version running in this tab"; document.body.appendChild(v); }
 (window as any).__loadPreset = (name: string) => { const p = presetList.find((x) => x.name === name); return p ? loadPreset(p) : Promise.reject(new Error("no preset " + name)); };
 (window as any).__importTemplate = (f: File[]) => importTemplateFiles(f);
 // ---- Lock / unlock + editing lyric cards ----

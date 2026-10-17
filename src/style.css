@@ -129,3 +129,4 @@ button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 #preset-sel { appearance: none; cursor: pointer; padding-right: 14px; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9999; max-width: 80vw; padding: 10px 16px; border-radius: 10px; background: #2a0d1f; color: #fff; border: 1px solid #ff3fa4; font: 13px system-ui, sans-serif; box-shadow: 0 6px 30px #000a; }
 #toast.ok { background: #0d2a17; border-color: #3fff8a; }
+#app-version { position: fixed; right: 8px; bottom: 6px; z-index: 9998; font: 11px ui-monospace, monospace; color: #fff; background: #000a; padding: 2px 7px; border-radius: 6px; pointer-events: none; }
