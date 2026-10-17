@@ -49,15 +49,23 @@ export class AudioEngine {
     return stream.getAudioTracks()[0]?.label || "Microphone";
   }
 
+  /** Play a song through the analyser. If the browser can't play the format
+   * directly, decode it with Web Audio and replay it as WAV. */
   async useFile(file: Blob) {
     const ctx = this.ensure();
-    const el = new Audio(URL.createObjectURL(file));
+    let el: HTMLAudioElement;
+    try {
+      el = await loadable(URL.createObjectURL(file));
+    } catch {
+      const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+      el = await loadable(URL.createObjectURL(toWav(buf)));
+    }
     el.loop = true;
-    el.crossOrigin = "anonymous";
     this.el = el;
     this.source = ctx.createMediaElementSource(el);
     this.source.connect(this.analyser!);
     this.analyser!.connect(ctx.destination);
+    await ctx.resume();
     await el.play();
   }
 
@@ -121,4 +129,30 @@ export class AudioEngine {
     }
     return out;
   }
+}
+
+function loadable(url: string): Promise<HTMLAudioElement> {
+  return new Promise((ok, bad) => {
+    const el = new Audio();
+    el.preload = "auto";
+    const done = () => { el.oncanplay = el.onerror = null; };
+    el.oncanplay = () => { done(); ok(el); };
+    el.onerror = () => { done(); bad(new Error("format not playable")); };
+    el.src = url;
+    el.load();
+  });
+}
+
+function toWav(b: AudioBuffer): Blob {
+  const ch = Math.min(2, b.numberOfChannels), n = b.length, rate = b.sampleRate;
+  const data = new DataView(new ArrayBuffer(44 + n * ch * 2));
+  const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); data.setUint32(4, 36 + n * ch * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, ch, true);
+  data.setUint32(24, rate, true); data.setUint32(28, rate * ch * 2, true); data.setUint16(32, ch * 2, true);
+  data.setUint16(34, 16, true); w(36, "data"); data.setUint32(40, n * ch * 2, true);
+  const chans = Array.from({ length: ch }, (_, i) => b.getChannelData(i));
+  let o = 44;
+  for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) { const v = Math.max(-1, Math.min(1, chans[c]![i]!)); data.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2; }
+  return new Blob([data], { type: "audio/wav" });
 }

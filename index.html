@@ -14,16 +14,27 @@
     <div id="hud"><span id="fps">— fps</span><span id="beatdot"></span></div>
   </section>
   <aside id="panel">
-    <header class="card brand"><b>redacted<span>LIVE</span></b><small>Ghost Peel · Phase 0</small></header>
+    <header class="card brand"><b>redacted<span>LIVE</span></b><small id="brand-preset">Ghost Peel</small></header>
+
+    <div class="card">
+      <h3>Preset</h3>
+      <div id="presets" class="pads"></div>
+      <div id="preset-blurb" class="dim small"></div>
+    </div>
 
     <div class="card">
       <h3>Sound</h3>
       <div class="row">
         <button id="mic" class="primary">🎤 Mic / line-in</button>
-        <label class="btn" for="audiofile">🎵 Song file</label>
-        <input id="audiofile" type="file" accept="audio/*" hidden />
+        <button id="load-song">🎵 Load song</button>
+        <input id="audiofile" class="vh" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aif,.aiff" />
       </div>
-      <div id="audio-status" class="dim">No sound yet</div>
+      <div id="audio-status" class="dim">No sound yet. Load or drop a song (mp3, wav, m4a, flac, aac).</div>
+      <div id="transport" hidden>
+        <button id="play" title="Play / pause (K)">⏸</button>
+        <input id="seek" type="range" min="0" max="1000" value="0" />
+        <span id="time" class="dim">0:00 / 0:00</span>
+      </div>
       <div class="meters">
         <div class="meter"><span>Beat</span><i id="m-beat"></i></div>
         <div class="meter"><span>Bass</span><i id="m-bass"></i></div>
@@ -53,14 +64,15 @@
         <button class="pad hot" id="pad-burst">⚡ Peel burst<kbd>Space</kbd></button>
         <button class="pad" id="pad-cycle">🔁 Beat cycle<kbd>C</kbd></button>
         <button class="pad" id="pad-static">⚡ Static burst<kbd>Z</kbd></button>
+        <button class="pad" id="pad-cam">📷 Live cam<kbd>V</kbd></button>
         <button class="pad" id="pad-full">⛶ Fullscreen<kbd>F</kbd></button>
       </div>
     </div>
 
     <div class="card">
       <h3>Pictures <small id="img-count">0</small></h3>
-      <label class="btn wide" for="imgfile">＋ Add pictures</label>
-      <input id="imgfile" type="file" accept="image/*" multiple hidden />
+      <button id="add-pics" class="wide">＋ Add pictures</button>
+      <input id="imgfile" class="vh" type="file" accept="image/*" multiple />
       <div id="thumbs"></div>
       <div class="dim small">Keys 1–9 jump to a picture.</div>
     </div>

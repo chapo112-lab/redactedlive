@@ -37,3 +37,11 @@ kbd{font:500 10px ui-monospace,Menlo,monospace;color:var(--dim);border:1px solid
 #thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;border:2px solid transparent;cursor:pointer}
 #thumbs img.cur{border-color:var(--hot)}
 :fullscreen #panel{display:none}:fullscreen #app{grid-template-columns:1fr}:fullscreen #hud{opacity:.5}
+
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+#transport{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center;margin-top:8px}
+#transport[hidden]{display:none}
+#transport #play{width:34px;padding:6px 0}
+#time{font:500 11px ui-monospace,Menlo,monospace}
+.pad.preset{height:48px;font-size:13px}
+.pad.preset.on{background:var(--hot);border-color:var(--hot);color:#fff}
