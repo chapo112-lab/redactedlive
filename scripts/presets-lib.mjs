@@ -2,9 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 
 const IMG = /\.(png|jpe?g|webp)$/i;
-export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const PUBLIC_PRESETS = path.join(ROOT, "public", "presets");
 
 /** Extra folders scanned for presets: REDACTED_PRESETS (":"-separated), ~/redacted-presets, /Volumes/REDACTED SSD/Projects/<x>/preset. */

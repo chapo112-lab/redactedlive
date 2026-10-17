@@ -1206,7 +1206,7 @@ interface PresetInfo { id: string; name: string; source: string; template: strin
 let presetList: PresetInfo[] = [];
 async function loadPresetList() {
   for (const u of ["/__presets", "/presets/index.json"]) {
-    try { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) continue; const j = await r.json(); if (Array.isArray(j)) { presetList = j; break; } } catch { /* next */ }
+    try { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) continue; const j = await r.json(); if (Array.isArray(j) && j.length) { presetList = j; break; } } catch { /* next */ }
   }
   const sel = $<HTMLSelectElement>("preset-sel");
   sel.innerHTML = `<option value="">🎁 Presets…</option>` + presetList.map((p, i) => `<option value="${i}">${p.name}${p.source === "bundled" ? "" : " (folder)"}</option>`).join("") + `<option value="refresh">↻ Refresh list</option>`;
