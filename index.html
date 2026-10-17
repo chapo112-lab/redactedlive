@@ -42,7 +42,10 @@
         <span id="sel-info" hidden></span>
         <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part · I / O marks</span>
         <button id="export" title="Export MP4 (⌘/Ctrl-E)">Export</button>
-        <button id="export-tpl" class="ghost" title="Save this take's cuts and looks as a template for redactedMosh">Export Template</button>
+        <span class="tpl-pair"><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick them together, or drop the preset folder / zip anywhere)">📥 Import Template</button>
+        <button id="export-tpl" class="big-tpl" title="Save this take's cuts, looks and lyric cards as a template for redactedMosh">📤 Export Template</button></span>
+        <button id="lyric-lock" class="ghost" hidden>🔒 Lyrics locked</button>
+        <input id="tplfile" class="vh" type="file" multiple accept=".json,.rmtemplate.json,application/json,image/*,.zip,audio/*,.mp3,.wav,.m4a" />
         <span class="zoom"><button id="zoom-out" class="ghost" title="Zoom out (−)">−</button><button id="zoom-fit" class="ghost" title="Whole song">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (+)">+</button></span>
       </div>
       <div id="timeline"></div>

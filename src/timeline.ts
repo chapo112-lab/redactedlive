@@ -1,5 +1,5 @@
 import { BANDS, barBeat, gridBeat, gridTime, type Analysis } from "./hits";
-import type { Take, Ev } from "./take";
+import type { Take, Ev, Lyric } from "./take";
 
 export interface TimelineHost {
   duration(): number; time(): number; seek(t: number): void; playing(): boolean;
@@ -8,10 +8,10 @@ export interface TimelineHost {
   changed(): void; // work area / marks changed
 }
 export type Snap = { t: number; kind: "beat" | "hit" | "frame" | "free" };
-type Drag = { mode: "scrub" | "work-new" | "work-a" | "work-b" | "work-move" | "event" | "in" | "out"; x0: number; t0: number; a0?: number; b0?: number; ev?: Ev; evT0?: number };
+type Drag = { mode: "scrub" | "work-new" | "work-a" | "work-b" | "work-move" | "event" | "lyric" | "in" | "out"; x0: number; t0: number; a0?: number; b0?: number; ev?: Ev; evT0?: number; ly?: Lyric };
 
-const GUT = 64, H = 176;
-const Y = { work: 0, ruler: 16, wave: 34, hits: 106, looks: 124, ev: 154, end: 172 };
+const GUT = 64, H = 202;
+const Y = { work: 0, ruler: 16, wave: 34, hits: 106, lyrics: 124, looks: 150, ev: 180, end: 198 };
 const BAND_COL: Record<string, string> = { kick: "#ff2e88", snare: "#ffb02e", cymbal: "#3fd8ff", guitar: "#9b7bff" };
 
 export const timecode = (t: number, fps: number) => {
@@ -27,6 +27,8 @@ export class Timeline {
   selected: Ev | null = null;
   onEventDrag: ((ev: Ev, t: number, done: boolean) => void) | null = null;
   onSelect: ((ev: Ev | null) => void) | null = null;
+  selLyric: Lyric | null = null;
+  onLyricDrag: ((l: Lyric, start: number, done: boolean) => void) | null = null;
   private drag: Drag | null = null; private snapShow: (Snap & { x: number; y: number }) | null = null;
   private w = 0; private dpr = 1; private dirty = true; private lastPlay = -1; private hoverX = -1;
   constructor(private host: TimelineHost, private box: HTMLElement) {
@@ -69,7 +71,7 @@ export class Timeline {
     return { t: frame(t), kind: "frame" };
   }
 
-  private hitTest(x: number, y: number): Drag["mode"] | { ev: Ev } {
+  private hitTest(x: number, y: number): Drag["mode"] | { ev: Ev } | { ly: Lyric } {
     if (y < Y.ruler) {
       if (this.work) { const xa = this.xOf(this.work.a), xb = this.xOf(this.work.b);
         if (Math.abs(x - xa) < 7) return "work-a"; if (Math.abs(x - xb) < 7) return "work-b"; if (x > xa && x < xb) return "work-move"; }
@@ -77,6 +79,9 @@ export class Timeline {
     }
     for (const k of ["in", "out"] as const) { const m = this.marks[k]; if (m !== null && Math.abs(x - this.xOf(m)) < 5 && y < Y.wave + 12) return k; }
     const tk = this.host.take();
+    if (tk && y >= Y.lyrics && y < Y.looks && tk.lyrics?.length && tk.lyricsLocked === false) {
+      const t = this.tOf(x), l = tk.lyrics.find((q) => t >= q.start && t < q.end); if (l) return { ly: l };
+    }
     if (tk && y >= Y.looks) {
       let best: Ev | null = null, bd = 7;
       for (const e of tk.events) { const dx = Math.abs(this.xOf(e.t) - x); if (dx < bd && (y >= Y.ev ? e.type !== "preset" : e.type === "preset" || e.type === "freeze")) { bd = dx; best = e; } }
@@ -88,10 +93,16 @@ export class Timeline {
     if (e.button !== 0 || e.offsetX < GUT) return;
     this.over.setPointerCapture(e.pointerId);
     const x = e.offsetX, t = this.tOf(x), h = this.hitTest(x, e.offsetY);
+    if (typeof h === "object" && "ly" in h) {
+      this.selLyric = h.ly; if (this.selected) { this.selected = null; this.onSelect?.(null); }
+      this.drag = { mode: "lyric", x0: x, t0: t, ly: h.ly, evT0: h.ly.start }; this.invalidate(); return;
+    }
     if (typeof h === "object") {
+      this.selLyric = null;
       this.selected = h.ev; this.onSelect?.(h.ev);
       this.drag = { mode: "event", x0: x, t0: t, ev: h.ev, evT0: h.ev.t }; this.invalidate(); return;
     }
+    if (h === "scrub" && this.selLyric) { this.selLyric = null; this.invalidate(); }
     if (h === "scrub" && this.selected) { this.selected = null; this.onSelect?.(null); this.invalidate(); }
     this.drag = { mode: h, x0: x, t0: t, a0: this.work?.a, b0: this.work?.b };
     if (h === "scrub") this.apply(e);
@@ -106,6 +117,7 @@ export class Timeline {
     const d = this.drag; this.drag = null; this.snapShow = null;
     if (d.mode === "work-new" && Math.abs(e.offsetX - d.x0) < 4) { /* click on strip: nothing */ }
     if (d.mode === "event" && d.ev) this.onEventDrag?.(d.ev, d.ev.t, true);
+    if (d.mode === "lyric" && d.ly) this.onLyricDrag?.(d.ly, d.ly.start, true);
     if (this.work && this.work.b - this.work.a < 1 / this.host.fps()) this.work = null;
     this.host.changed(); this.invalidate();
   }
@@ -122,6 +134,7 @@ export class Timeline {
         this.work = { a, b: a + len }; this.snapShow = { ...this.snap(a, free), x: this.xOf(a), y: e.offsetY }; break; }
       case "in": this.marks.in = s.t; break;
       case "out": this.marks.out = s.t; break;
+      case "lyric": { const nt = this.snap(d.evT0! + (this.tOf(e.offsetX) - d.t0), free); this.snapShow = { ...nt, x: this.xOf(nt.t), y: e.offsetY }; this.onLyricDrag?.(d.ly!, nt.t, false); break; }
       case "event": { const nt = this.snap(d.evT0! + (this.tOf(e.offsetX) - d.t0), free); this.snapShow = { ...nt, x: this.xOf(nt.t), y: e.offsetY }; this.onEventDrag?.(d.ev!, nt.t, false); break; }
     }
     this.invalidate();
@@ -158,7 +171,7 @@ export class Timeline {
     c.fillStyle = "#16181d"; c.fillRect(0, Y.work, w, Y.ruler - Y.work);
     c.font = "600 10px Inter, system-ui, sans-serif"; c.textBaseline = "middle"; c.fillStyle = "#8a90a0";
     const lab = (s: string, y0: number, y1: number) => c.fillText(s, 10, (y0 + y1) / 2);
-    lab("WORK", Y.work, Y.ruler); lab("TIME", Y.ruler, Y.wave); lab("SONG", Y.wave, Y.hits); lab("HITS", Y.hits, Y.looks); lab("LOOKS", Y.looks, Y.ev); lab("MOVES", Y.ev, Y.end);
+    lab("WORK", Y.work, Y.ruler); lab("TIME", Y.ruler, Y.wave); lab("SONG", Y.wave, Y.hits); lab("HITS", Y.hits, Y.lyrics); lab("LYRICS", Y.lyrics, Y.looks); lab("LOOKS", Y.looks, Y.ev); lab("MOVES", Y.ev, Y.end);
     c.save(); c.beginPath(); c.rect(GUT, 0, w - GUT, H); c.clip();
     // Ruler + beat grid
     const spp = this.spp;
@@ -187,8 +200,21 @@ export class Timeline {
       BANDS.forEach((b, bi) => { c.fillStyle = BAND_COL[b]!; const y = Y.hits + 2 + bi * 4;
         for (const t of an.hits[b]) { if (t < this.t0 || t > this.t1) continue; c.fillRect(Math.round(this.xOf(t)), y, 1.5, 3); } });
     } else { c.fillStyle = "#5a6070"; c.fillText("Load a song to see the timeline", GUT + 12, (Y.wave + Y.hits) / 2); }
-    // Take: looks segments + moves
+    // Take: lyric cards, looks segments + moves
     const tk = this.host.take();
+    if (tk?.lyrics?.length) {
+      const lk = tk.lyricsLocked !== false, y0 = Y.lyrics + 2, hh = Y.looks - Y.lyrics - 4;
+      c.save(); c.font = "700 10px Inter, system-ui, sans-serif";
+      for (const l of tk.lyrics) {
+        if (l.end < this.t0 || l.start > this.t1) continue;
+        const x0 = this.xOf(l.start), x1 = this.xOf(l.end), bw = Math.max(1, x1 - x0 - 1);
+        c.fillStyle = lk ? "#7a1a6a" : "#ff2bd6"; c.fillRect(x0 + 0.5, y0, bw, hh);
+        c.strokeStyle = l === this.selLyric ? "#fff" : "#ff2bd6"; c.lineWidth = l === this.selLyric ? 2 : 1; c.strokeRect(x0 + 0.5, y0, bw, hh); c.lineWidth = 1;
+        const label = (lk ? "🔒 " : "") + l.words;
+        if (bw > 14) { c.save(); c.beginPath(); c.rect(x0 + 1, y0, bw - 2, hh); c.clip(); c.fillStyle = "#fff"; c.fillText(bw > 34 ? label : lk ? "🔒" : l.words.slice(0, 2), x0 + 3, y0 + hh / 2); c.restore(); }
+      }
+      c.restore();
+    }
     if (tk) {
       const pres = [{ t: 0, v: tk.start.preset, ev: null as Ev | null }, ...tk.events.filter((e) => e.type === "preset").map((e) => ({ t: e.t, v: e.v, ev: e }))];
       const end = this.host.duration() || this.t1;
@@ -223,7 +249,7 @@ export class Timeline {
       c.fillStyle = "#ffd23f"; c.fillText(k.toUpperCase(), x + (k === "in" ? 3 : -22), Y.ruler + 8); }
     if (this.marks.in !== null && this.marks.out !== null) { c.fillStyle = "#ffd23f10"; c.fillRect(this.xOf(this.marks.in), Y.ruler, this.xOf(this.marks.out) - this.xOf(this.marks.in), Y.end - Y.ruler); }
     c.restore();
-    c.strokeStyle = "#262931"; c.beginPath(); for (const y of [Y.ruler, Y.wave, Y.hits, Y.looks, Y.ev]) { c.moveTo(0, y + 0.5); c.lineTo(w, y + 0.5); } c.stroke();
+    c.strokeStyle = "#262931"; c.beginPath(); for (const y of [Y.ruler, Y.wave, Y.hits, Y.lyrics, Y.looks, Y.ev]) { c.moveTo(0, y + 0.5); c.lineTo(w, y + 0.5); } c.stroke();
   }
   private drawOver(t: number) {
     const c = this.over.getContext("2d")!, an = this.host.analysis(), fps = this.host.fps();

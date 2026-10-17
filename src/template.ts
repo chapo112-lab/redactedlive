@@ -6,7 +6,7 @@
  * same times. Pure: no DOM, so it is unit-tested and shared by the export button.
  * Spec: docs/live-template.md
  */
-import { stateAt, type Take, type LookState } from "./take";
+import { stateAt, newId, sortEvents, type Take, type LookState, type Lyric, type Ev } from "./take";
 import { barBeat, type BeatGrid } from "./hits";
 
 export const TEMPLATE_FORMAT = "redacted.liveTemplate";
@@ -85,12 +85,13 @@ export function buildTemplate(o: {
 }): LiveTemplate {
   const { take, grid, ctx } = o, D = r3(ctx.duration), bb = (t: number) => barBeat(grid, t);
   const cuts = computeCuts(take, ctx);
-  const slots: TplSlot[] = cuts.map((c, i) => {
+  const picSlots: TplSlot[] = cuts.map((c, i) => {
     const end = i + 1 < cuts.length ? cuts[i + 1]!.t : D;
     const s: TplSlot = { n: i + 1, start: c.t, end, length: r3(end - c.t), startBar: bb(c.t), endBar: bb(end), pic: c.pic };
     const nm = o.picNames?.[c.pic]; if (nm) s.picName = nm;
     return s;
   });
+  const slots = overlayLyrics(picSlots, take.lyrics ?? [], take.lyricsLocked !== false, bb);
   // Looks: spans of the same preset.
   const looks: TplLook[] = [];
   let curP = take.start.preset, from = 0;
@@ -126,3 +127,73 @@ export function templateFileName(songName: string, takeName: string) {
   const s = (x: string) => x.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "x";
   return `${s(songName)}_${s(takeName)}${TEMPLATE_EXT}`;
 }
+
+/** Cut picture slots around lyric spans and insert the lyric slots (still contiguous, renumbered). */
+export function overlayLyrics(pic: TplSlot[], lyrics: Lyric[], locked: boolean, bb: (t: number) => string): TplSlot[] {
+  if (!lyrics.length) return pic;
+  const L = [...lyrics].sort((a, b) => a.start - b.start);
+  const out: TplSlot[] = [];
+  for (const s of pic) {
+    let segs: [number, number][] = [[s.start, s.end]];
+    for (const l of L) segs = segs.flatMap(([a, b]) => (l.end <= a || l.start >= b ? [[a, b]] : [[a, Math.max(a, l.start)], [Math.min(b, l.end), b]]).filter(([x, y]) => y - x > 0.0005) as [number, number][]);
+    for (const [a, b] of segs) out.push({ ...s, start: r3(a), end: r3(b) });
+  }
+  for (const l of L) {
+    const sl: TplSlot = { n: 0, start: r3(l.start), end: r3(l.end), length: 0, startBar: "", endBar: "", pic: -1, type: "lyric", words: l.words, card: l.card, locked };
+    if (l.background) sl.background = l.background;
+    out.push(sl);
+  }
+  out.sort((a, b) => a.start - b.start);
+  return out.map((s, i) => ({ ...s, n: i + 1, length: r3(s.end - s.start), startBar: bb(s.start), endBar: bb(s.end) }));
+}
+
+export interface ImportResult { take: Take; warnings: string[]; lyricCount: number; slotCount: number }
+/** Parse + validate a template file's JSON. Throws a readable error. */
+export function parseTemplate(text: string): LiveTemplate {
+  let t: any; try { t = JSON.parse(text); } catch { throw new Error("That template file isn't valid JSON."); }
+  if (!t || t.format !== TEMPLATE_FORMAT) throw new Error("Not a redactedLive template (format should be " + TEMPLATE_FORMAT + ").");
+  if (Math.floor(+t.version) > TEMPLATE_VERSION) throw new Error(`Template version ${t.version} is newer than this app understands. Update redactedLive.`);
+  if (!Array.isArray(t.slots)) throw new Error("Template has no slots.");
+  t.looks ??= []; t.effects ??= [];
+  return t as LiveTemplate;
+}
+const norm = (s: string) => s.toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, "");
+/** Song mismatch warnings (empty when the template fits the loaded song). */
+export function songWarnings(tpl: LiveTemplate, songName: string, duration: number): string[] {
+  const w: string[] = [];
+  if (songName && tpl.song?.name && norm(tpl.song.name) !== norm(songName)) w.push(`The template is for "${tpl.song.name}" but the loaded song is "${songName}".`);
+  if (duration > 0 && tpl.song?.duration && Math.abs(tpl.song.duration - duration) > 1) w.push(`Song length differs: template ${tpl.song.duration.toFixed(1)} s, loaded ${duration.toFixed(1)} s.`);
+  return w;
+}
+/**
+ * Template → take. Looks become preset events, effects become their toggles, picture
+ * slots with a picture number become picture cuts (beat cycle off so cuts land exactly),
+ * lyric slots become locked lyric cards.
+ */
+export function templateToTake(tpl: LiveTemplate, o: { song: string; name: string; picCount: number; base: LookState }): Take {
+  const ev: Ev[] = [], add = (t: number, type: Ev["type"], v: any) => ev.push({ id: newId(), t, type, v });
+  const looks = [...tpl.looks].sort((a, b) => a.start - b.start);
+  const start: LookState = { ...o.base, held: [], freeze: false, static: false, bloom: false };
+  if (looks[0]) start.preset = looks[0].preset;
+  looks.forEach((l, i) => { if (i > 0 || l.start > 0.0005) add(l.start, "preset", l.preset); });
+  const picSlots = tpl.slots.filter((s) => (s.type ?? "picture") === "picture" && s.pic >= 0);
+  const exactCuts = picSlots.length > 0 && o.picCount > 0;
+  if (exactCuts) { start.cycle = false; start.pic = picSlots[0]!.pic % o.picCount; for (const s of picSlots) add(s.start, "pic", s.pic % o.picCount); }
+  for (const e of tpl.effects) {
+    if (e.type === "burst") add(e.t, "burst", 1);
+    else if (e.type === "freeze" || e.type === "static" || e.type === "bloom") { add(e.t, e.type, true); if (e.until != null) add(e.until, e.type, false); }
+    else if (e.type === "mayhem") add(e.t, "mayhem", +(e.v ?? 0.45));
+    else if (e.type === "hits") add(e.t, "hits", String(e.v));
+    else if (e.type === "cycle" && !exactCuts) add(e.t, "cycle", e.v === "on" || e.v === true as any);
+  }
+  const lyrics: Lyric[] = tpl.slots.filter((s) => s.type === "lyric" && s.card).map((s) => {
+    const l: Lyric = { id: newId(), start: s.start, end: s.end, words: s.words ?? "", card: s.card!, n: s.n };
+    if (s.background) l.background = s.background; return l;
+  }).sort((a, b) => a.start - b.start);
+  const locked = tpl.slots.some((s) => s.type === "lyric") ? tpl.slots.filter((s) => s.type === "lyric").every((s) => s.locked !== false) : true;
+  return { version: 1, name: o.name, song: o.song, seed: tpl.take?.seed ?? 1, start, events: sortEvents(ev), lyrics, lyricsLocked: locked };
+}
+/** Card file key: the base name, so "cards/001-x.png" matches "001-x.png" from any folder. */
+export const cardKey = (p: string) => p.split(/[\\/]/).pop()!.toLowerCase();
+/** 9:16 partner of a card name: 001-x.png → 001-x_9x16.png */
+export const card916 = (p: string) => cardKey(p).replace(/(\.[a-z0-9]+)$/, "_9x16$1");

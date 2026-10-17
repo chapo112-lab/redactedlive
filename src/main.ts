@@ -1,4 +1,5 @@
-import { COVER, STATIC } from "./shaders";
+import { COVER, STATIC, CARD } from "./shaders";
+import { unzipSync } from "fflate";
 import { AudioEngine } from "./audio";
 import { fitCard } from "./fitcard";
 import { wordShapes } from "./wordshapes";
@@ -11,8 +12,9 @@ import { FrameTimer } from "./perf";
 import type { AudioFrame } from "./audio";
 import { exportMp4, canExport, preloadBrand, previewEnding } from "./export";
 import { Timeline, timecode } from "./timeline";
-import { buildTemplate, templateFileName } from "./template";
-import { stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
+import { buildTemplate, templateFileName, parseTemplate, songWarnings, templateToTake, cardKey, card916, TEMPLATE_EXT, type LiveTemplate } from "./template";
+import { saveCard, loadCard } from "./cardstore";
+import { lyricAt, stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
 import { barBeat } from "./hits";
 import { getSeed, setSeed, reroll } from "./rng";
 /** Studio hook: user moves get recorded (or edit the take at the playhead). Bound later. */
@@ -24,7 +26,7 @@ const canvas = $<HTMLCanvasElement>("gl");
 const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })!;
 if (!gl) document.body.innerHTML = "<p style='padding:20px'>This browser has no WebGL2. Try Chrome.</p>";
 
-const progCover = compile(gl, COVER), progStatic = compile(gl, STATIC);
+const progCover = compile(gl, COVER), progStatic = compile(gl, STATIC), progCard = compile(gl, CARD);
 const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -360,7 +362,7 @@ function frame(nowMs: number) {
   requestAnimationFrame(frame);
   if (exporting) return;
   const tStart = performance.now();
-  try { renderFrame(nowMs); } finally { perf.add(performance.now() - tStart); }
+  try { renderFrame(nowMs); drawLyric(audio.el ? audio.el.currentTime : -1); } finally { perf.add(performance.now() - tStart); }
 }
 function renderFrame(nowMs: number) {
   const dt = offline ? offline.dt : Math.min(0.1, (nowMs - last) / 1000); if (!offline) last = nowMs;
@@ -548,6 +550,7 @@ addEventListener("keydown", (e) => {
   const tg = e.target as HTMLInputElement;
   if (tg.tagName === "INPUT" && tg.type !== "range") return;
   if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) { e.preventDefault(); (e.shiftKey || e.key.toLowerCase() === "y") ? redo() : undo(); return; }
+  if ((e.key === "Delete" || e.key === "Backspace") && tl.selLyric) { e.preventDefault(); deleteLyric(); return; }
   if ((e.key === "Delete" || e.key === "Backspace") && tl.selected) { e.preventDefault(); deleteSelected(); return; }
   if (e.key === "Escape" && tl.selected) { tl.selected = null; showSel(); tl.invalidate(); return; }
   const k = e.key.toLowerCase();
@@ -570,7 +573,7 @@ addEventListener("keydown", (e) => {
 const stage = $("stage");
 document.body.addEventListener("dragover", (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; stage.classList.add("drag"); });
 document.body.addEventListener("dragleave", () => stage.classList.remove("drag"));
-document.body.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drag"); if (e.dataTransfer?.files?.length) void addFiles(e.dataTransfer.files); });
+document.body.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drag"); if (e.dataTransfer) void onDrop(e.dataTransfer); });
 (window as any).__addFiles = addFiles;
 /** Speed check: seek and resolve when the next frame has been drawn (ms). */
 (window as any).__scrubTest = (t: number) => new Promise<number>((ok) => {
@@ -665,11 +668,11 @@ function editTake(fn: () => void, snap: string | null = snapTake()) {
   if (snap !== null) { undoStack.push(snap); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; }
   fn(); afterEdit();
 }
-function afterEdit() { if (!take) return; saveTakes(songKey, takes); tl.invalidate(); lastApplied = -1; renderTakes(); showSel(); showUndo(); }
+function afterEdit() { if (!take) return; saveTakes(songKey, takes); tl.invalidate(); lastApplied = -1; renderTakes(); showSel(); showUndo(); showLyricLock(); }
 // ---- Undo / redo: snapshots of the take (tiny JSON, so this is cheap) ----
 const undoStack: string[] = [], redoStack: string[] = [];
-const snapTake = () => (take ? JSON.stringify({ start: take.start, events: take.events, seed: take.seed }) : null);
-function restoreTake(js: string) { const o = JSON.parse(js); take!.start = o.start; take!.events = o.events; take!.seed = o.seed; setSeed(o.seed); if (tl.selected && !take!.events.some((e) => e.id === tl.selected!.id)) tl.selected = null; else if (tl.selected) tl.selected = take!.events.find((e) => e.id === tl.selected!.id)!; }
+const snapTake = () => (take ? JSON.stringify({ start: take.start, events: take.events, seed: take.seed, lyrics: take.lyrics ?? [], lyricsLocked: take.lyricsLocked }) : null);
+function restoreTake(js: string) { const o = JSON.parse(js); take!.start = o.start; take!.events = o.events; take!.seed = o.seed; take!.lyrics = o.lyrics; take!.lyricsLocked = o.lyricsLocked; setSeed(o.seed); if (tl.selLyric) tl.selLyric = take!.lyrics?.find((l) => l.id === tl.selLyric!.id) ?? null; if (tl.selected && !take!.events.some((e) => e.id === tl.selected!.id)) tl.selected = null; else if (tl.selected) tl.selected = take!.events.find((e) => e.id === tl.selected!.id)!; }
 function undo() { if (!take || !undoStack.length) return; redoStack.push(snapTake()!); restoreTake(undoStack.pop()!); afterEdit(); status("Undo"); }
 function redo() { if (!take || !redoStack.length) return; undoStack.push(snapTake()!); restoreTake(redoStack.pop()!); afterEdit(); status("Redo"); }
 function showUndo() { $<HTMLButtonElement>("undo").disabled = !undoStack.length; $<HTMLButtonElement>("redo").disabled = !redoStack.length; }
@@ -726,7 +729,7 @@ function selectTake(i: number) {
   if (recording) stopRec();
   undoStack.length = 0; redoStack.length = 0; tl.selected = null; showSel(); showUndo();
   take = i >= 0 ? takes[i] ?? null : null;
-  if (take) setSeed(take.seed);
+  if (take) { setSeed(take.seed); void loadLyricCards(take); }
   localStorage.setItem("redactedlive.take." + songKey, String(i));
   lastApplied = -1; tl.invalidate(); showTransport();
 }
@@ -815,14 +818,15 @@ onAnalysis = () => {
   songKey = $("song-name").textContent || "song";
   takes = loadTakes(songKey);
   const ti = +(localStorage.getItem("redactedlive.take." + songKey) ?? -1);
-  take = takes[ti] ?? null; if (take) setSeed(take.seed);
-  loadWork(); renderTakes(); tl.fit(); showTransport();
+  take = takes[ti] ?? null; if (take) { setSeed(take.seed); void loadLyricCards(take); }
+  loadWork(); renderTakes(); tl.fit(); showTransport(); showLyricLock();
+  if (pendingTpl) { const p = pendingTpl; pendingTpl = null; void applyTemplate(p.tpl, p.files); }
 };
 renderTakes(); showTransport(); showUndo();
 $("zoom-in").onclick = () => tl.zoom(0.5);
 $("zoom-out").onclick = () => tl.zoom(2);
 $("zoom-fit").onclick = () => tl.fit();
-(window as any).__studio = () => ({ take, takes: takes.length, recording: !!recording, work: tl.work, marks: tl.marks, anchor, seed: getSeed(), fps: exportFps });
+(window as any).__studio = () => ({ lyricShown: lyricShown?.words ?? null, take, takes: takes.length, recording: !!recording, work: tl.work, marks: tl.marks, anchor, seed: getSeed(), fps: exportFps });
 
 // =====================================================================
 // Export: offline, frame-exact MP4 (16:9 / 9:16), watermark, CHAPO ending
@@ -848,7 +852,7 @@ function offlineAudio(prev: number, t: number): AudioFrame {
 let offPrev = 0;
 function renderOffline(t: number, dt: number) {
   offline = { t, dt, a: offlineAudio(offPrev, t) };
-  try { renderFrame(t * 1000); } finally { offline = null; offPrev = t; }
+  try { renderFrame(t * 1000); drawLyric(t); } finally { offline = null; offPrev = t; }
 }
 /** Same starting point every export: fresh look instances + zeroed envelopes. */
 function resetEngine() {
@@ -944,3 +948,132 @@ function exportTemplate() {
 }
 $("export-tpl").onclick = exportTemplate;
 $("exp-tpl").onclick = exportTemplate;
+
+// =====================================================================
+// Import Template: a .rmtemplate.json (+ its lyric cards) becomes a take.
+// Lyric cards are locked spans drawn full-frame over the look; recording
+// (punch-in) only edits moves, so it never touches them.
+// =====================================================================
+type CardTex = { t: WebGLTexture; w: number; h: number };
+const lyricTex = new Map<string, CardTex>();
+let lyricShown: { words: string; start: number } | null = null;
+let pendingTpl: { tpl: LiveTemplate; files: File[] } | null = null;
+function drawLyric(t: number) {
+  const l = t >= 0 && take?.lyrics?.length ? lyricAt(take.lyrics, t) : null;
+  lyricShown = l ? { words: l.words, start: l.start } : null;
+  if (!l || frozen && !offline) return;
+  const tx = (vertical ? lyricTex.get(card916(l.card)) : undefined) ?? lyricTex.get(cardKey(l.card));
+  const P = progCard;
+  gl.useProgram(P.p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tx ? tx.t : placeholderPic?.t ?? null);
+  gl.uniform1i(P.u("u_texture"), 0); gl.uniform1f(P.u("u_flipY"), 1);
+  gl.uniform2f(P.u("u_res"), W, H); gl.uniform2f(P.u("u_img"), tx?.w ?? 16, tx?.h ?? 9);
+  const bg = l.background ?? (tx ? "" : "#000000");
+  gl.uniform1f(P.u("u_bgOn"), bg ? 1 : 0); if (bg) { const n = parseInt(bg.slice(1), 16) || 0; gl.uniform3f(P.u("u_bg"), ((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); }
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  draw(gl); gl.disable(gl.BLEND);
+}
+async function cardTexture(b: Blob): Promise<CardTex> {
+  const bmp = await createImageBitmap(b, { premultiplyAlpha: "none" });
+  const t = tex(gl); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+  const r = { t, w: bmp.width, h: bmp.height }; bmp.close(); return r;
+}
+async function putCard(name: string, b: Blob, persist: boolean) {
+  const k = cardKey(name); const old = lyricTex.get(k); if (old) gl.deleteTexture(old.t);
+  lyricTex.set(k, await cardTexture(b));
+  if (persist && songKey) await saveCard(songKey, k, b);
+}
+/** After a reload: pull this take's cards back from IndexedDB. */
+async function loadLyricCards(tk: Take) {
+  let miss = 0;
+  for (const l of tk.lyrics ?? []) for (const k of [cardKey(l.card), card916(l.card)]) {
+    if (lyricTex.has(k)) continue;
+    const b = await loadCard(songKey, k); if (b) { try { await putCard(k, b, false); } catch { /* bad file */ } } else if (k === cardKey(l.card)) miss++;
+  }
+  if (miss) status(`${miss} lyric card picture(s) missing — use Import Template again and pick the cards too.`);
+}
+/** Unpack zips, keep everything else. */
+async function expandFiles(list: File[]): Promise<File[]> {
+  const out: File[] = [];
+  for (const f of list) {
+    if (/\.zip$/i.test(f.name)) {
+      const z = unzipSync(new Uint8Array(await f.arrayBuffer()));
+      for (const [path, data] of Object.entries(z)) { if (path.endsWith("/") || /__MACOSX|\/\._/.test(path)) continue;
+        const name = path.split("/").pop()!; out.push(new File([data], name, { type: /\.png$/i.test(name) ? "image/png" : /\.json$/i.test(name) ? "application/json" : "" })); }
+    } else out.push(f);
+  }
+  return out;
+}
+/** Files from a drop, walking dropped folders too. */
+async function droppedFiles(dt: DataTransfer): Promise<File[]> {
+  const entries = [...dt.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean) as FileSystemEntry[];
+  if (!entries.some((e) => e.isDirectory)) return [...dt.files];
+  const out: File[] = [];
+  const walk = async (e: FileSystemEntry): Promise<void> => {
+    if (e.isFile) out.push(await new Promise<File>((ok, no) => (e as FileSystemFileEntry).file(ok, no)));
+    else { const r = (e as FileSystemDirectoryEntry).createReader(); for (;;) { const batch = await new Promise<FileSystemEntry[]>((ok, no) => r.readEntries(ok, no)); if (!batch.length) break; for (const c of batch) await walk(c); } }
+  };
+  for (const e of entries) await walk(e);
+  return out;
+}
+const isTplFile = (f: File) => f.name.toLowerCase().endsWith(TEMPLATE_EXT) || /\.json$/i.test(f.name);
+async function onDrop(dt: DataTransfer) {
+  const files = await droppedFiles(dt);
+  if (files.some((f) => f.name.toLowerCase().endsWith(TEMPLATE_EXT) || /\.zip$/i.test(f.name))) return importTemplateFiles(files);
+  return addFiles(files);
+}
+async function importTemplateFiles(raw: File[]) {
+  let files: File[];
+  try { files = await expandFiles(raw); } catch (e) { status("Couldn't open that zip: " + (e as Error).message); return; }
+  const tf = files.find((f) => f.name.toLowerCase().endsWith(TEMPLATE_EXT)) ?? files.find(isTplFile);
+  if (!tf) { status("No template found. Pick the .rmtemplate.json file together with its cards."); alert("No template found.\n\nPick the .rmtemplate.json file together with its card pictures (or drop the whole preset folder / zip)."); return; }
+  let tpl: LiveTemplate;
+  try { tpl = parseTemplate(await tf.text()); } catch (e) { status((e as Error).message); alert((e as Error).message); return; }
+  // A song in the pick (or zip) loads first.
+  const song = files.find((f) => isAudio(f) && !isImage(f) && !/\.json$/i.test(f.name));
+  if (song) { pendingTpl = { tpl, files }; await startFile(song); status(`Loading ${song.name}… the template goes in when it's analyzed.`); return; }
+  if (!audio.el || !analysis) { pendingTpl = { tpl, files }; status(`Template "${tpl.song.name}" is ready — now load the song and it goes in automatically.`); songInput.click(); return; }
+  await applyTemplate(tpl, files);
+}
+async function applyTemplate(tpl: LiveTemplate, files: File[]) {
+  const warn = songWarnings(tpl, songKey, songDur());
+  if (warn.length && !confirm(warn.join("\n") + "\n\nImport anyway?")) { status("Import cancelled."); return; }
+  if (recording) stopRec();
+  const byName = new Map(files.filter(isImage).map((f) => [cardKey(f.name), f]));
+  const tk = templateToTake(tpl, { song: songKey, name: `${tpl.take?.name || "Template"} (imported)`, picCount: pics.length, base: lookNow() });
+  let found = 0, v916 = 0; const missing: string[] = [];
+  for (const l of tk.lyrics ?? []) {
+    const f = byName.get(cardKey(l.card));
+    if (f) { try { await putCard(f.name, f, true); found++; } catch { missing.push(l.card); } } else missing.push(l.card);
+    const g = byName.get(card916(l.card)); if (g) { try { await putCard(g.name, g, true); v916++; } catch { /* skip */ } }
+  }
+  takes.push(tk); saveTakes(songKey, takes); renderTakes();
+  selectTake(takes.length - 1); renderTakes(); showLyricLock(); tl.invalidate();
+  const nl = tk.lyrics?.length ?? 0, open = tpl.slots.length - nl;
+  status(`Imported "${tk.name}": ${nl} locked lyric cards${v916 ? ` (+${v916} vertical)` : ""}, ${open} open slots, ${tpl.looks.length} looks.` + (missing.length ? ` ${missing.length} card picture(s) not picked — they show as black.` : "") + (warn.length ? " (song mismatch accepted)" : ""));
+  if (missing.length && nl) alert(`${missing.length} of ${nl} lyric card pictures weren't in what you picked (e.g. ${missing[0]}).\n\nPick the template AND the card files together (or drop the whole preset folder).`);
+  (window as any).__lastImport = { lyrics: nl, cards: found, cards916: v916, missing, warnings: warn };
+}
+const tplInput = $<HTMLInputElement>("tplfile");
+$("import-tpl").onclick = () => { audio.unlock(); tplInput.click(); };
+tplInput.onchange = () => { if (tplInput.files?.length) void importTemplateFiles([...tplInput.files]); tplInput.value = ""; };
+(window as any).__importTemplate = (f: File[]) => importTemplateFiles(f);
+// ---- Lock / unlock + editing lyric cards ----
+function showLyricLock() {
+  const b = $<HTMLButtonElement>("lyric-lock"), has = !!take?.lyrics?.length;
+  b.hidden = !has; if (!has) return;
+  const lk = take!.lyricsLocked !== false;
+  b.textContent = lk ? "🔒 Lyrics locked" : "🔓 Lyrics unlocked"; b.classList.toggle("on", !lk);
+  b.title = lk ? "Lyric cards can't be moved or deleted. Click to unlock." : "You can drag or delete lyric cards now. Click to lock.";
+}
+$("lyric-lock").onclick = () => { if (!take?.lyrics?.length) return; const lk = take.lyricsLocked !== false; editTake(() => { take!.lyricsLocked = !lk; }); if (!lk) tl.selLyric = null; showLyricLock(); };
+function deleteLyric() { const l = tl.selLyric; if (!l || !take?.lyrics || take.lyricsLocked !== false) return; editTake(() => { take!.lyrics = take!.lyrics!.filter((x) => x.id !== l.id); }); tl.selLyric = null; tl.invalidate(); }
+let lyrDragSnap: string | null = null;
+tl.onLyricDrag = (l, start, done) => {
+  if (!take?.lyrics || take.lyricsLocked !== false) return;
+  if (lyrDragSnap === null) lyrDragSnap = snapTake();
+  const len = l.end - l.start; l.start = Math.max(0, start); l.end = l.start + len; take.lyrics.sort((a, b) => a.start - b.start);
+  if (done) { const sn = lyrDragSnap; lyrDragSnap = null; if (sn !== snapTake()) editTake(() => {}, sn); } else tl.invalidate();
+  if (audio.el?.paused) seekTo(l.start);
+};
+showLyricLock();

@@ -93,3 +93,23 @@ whatever you choose.
 ## Compatibility
 Readers must check `format` and accept `version` 1. Extra fields are ignored, so
 adding fields is not a breaking change. Removing or renaming one bumps `version`.
+
+## Import Template (in redactedLive)
+**📥 Import Template** (studio bar, next to Export Template) loads a template as a new take.
+Pick the `.rmtemplate.json` **and** its card files together (multi-select), or drop the whole
+preset folder or a `.zip` anywhere on the window. If the song file is in the pick/zip it
+loads first; otherwise Live asks for the song and imports when it's analyzed. A song name or
+length mismatch shows a warning; you can import anyway.
+
+- Lyric slots → locked lyric cards, drawn full-frame over the look from `start` to `end`
+  (contain-fit; `background` paints behind the card, otherwise transparent cards sit over
+  the look). They show on the **LYRICS** lane with 🔒. In 9:16, `name_9x16.png` is used
+  when it was picked. Cards are kept in the browser (IndexedDB) so they survive a reload.
+- **🔒 Lyrics locked** button toggles the lock. Unlocked: drag a card on the LYRICS lane
+  (snaps like moves) or select it and press Delete. Everything is undoable.
+- Looks → Look changes; effects → bursts / freeze / static / bloom / mayhem / hits;
+  picture slots with a picture number → picture cuts (beat cycle off so cuts land exactly).
+- REC (punch-in) only replaces moves, never lyric cards. Video export draws the cards;
+  Export Template writes them back as lyric slots (picture slots are cut around them).
+
+Test: `python3 scripts/import_test.py SONG.mp3 PRESET_DIR`.

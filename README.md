@@ -92,4 +92,5 @@ More → Bloom → type 1–3 words. They become big letter shapes built from ti
 - **WORK strip:** drag across the top strip to set a part; stretch its ends, drag to move, double-click clears. ⟲ Loop plays just that part. Export defaults to it.
 - **I / O** set in/out marks (Alt+I / Alt+O clear).
 - **Export (⌘/Ctrl-E):** offline, frame-exact MP4, 1080p, 30 fps (60 optional), 16:9, 9:16 or both. Watermark (cat logo, bottom-left) on by default; "Add ending" appends the CHAPO + hearts ending. Chrome required. On Linux Chrome has no AAC encoder, so audio is Opus there.
-- Tests: `python3 scripts/perf.py SONG`, `python3 scripts/smoke.py SONG`, `python3 scripts/export_test.py SONG`.
+- Tests: `python3 scripts/perf.py SONG`, `python3 scripts/smoke.py SONG`, `python3 scripts/export_test.py SONG`, `python3 scripts/import_test.py SONG PRESET_DIR`.
+- **Import Template**: see docs/live-template.md.

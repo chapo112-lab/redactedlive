@@ -240,3 +240,18 @@ void main() {
   }
   outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
+
+/** Lyric card: contain-fit, straight alpha; u_bgOn paints u_bg behind it (else see-through over the look). */
+export const CARD = H + `
+uniform vec2 u_res;
+uniform vec2 u_img;
+uniform vec3 u_bg;
+uniform float u_bgOn;
+void main() {
+  float sa = u_res.x / u_res.y, ia = u_img.x / u_img.y;
+  vec2 uv = v_uv - 0.5;
+  if (ia > sa) uv.y *= ia / sa; else uv.x *= sa / ia;
+  uv += 0.5; uv.y = 1.0 - uv.y;
+  vec4 c = (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) ? vec4(0.0) : texture(u_texture, uv);
+  outColor = u_bgOn > 0.5 ? vec4(mix(u_bg, c.rgb, c.a), 1.0) : c;
+}`;
