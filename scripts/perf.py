@@ -14,6 +14,7 @@ try:
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         pg = b.new_page(viewport={"width": 1600, "height": 900})
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.goto("http://localhost:4713/?preset=electric-edge"); pg.wait_for_timeout(1500)
         pg.set_input_files("#audiofile", song)
         pg.wait_for_function("window.__live && window.__live.songTime > 0.5", timeout=30000)
@@ -22,6 +23,8 @@ try:
         st = pg.evaluate("({p95: window.__perf.p95(), avg: window.__perf.avg(), fps: window.__live.fps})")
         scr = [pg.evaluate(f"window.__scrubTest({t})") for t in [5, 40, 12, 80, 3, 60, 25, 90, 1, 50]]
         st["scrubMedian"] = statistics.median(scr); st["scrubMax"] = max(scr)
+        st["errors"] = len(errs)
+        for e in errs[:5]: print("PAGE ERROR:", e)
         b.close()
 finally:
     srv.terminate()
@@ -31,6 +34,7 @@ bp = os.path.join(root, "perf", "baseline.json")
 if save or not os.path.exists(bp):
     json.dump(st, open(bp, "w"), indent=1); print("baseline saved"); sys.exit(0)
 base = json.load(open(bp)); bad = []
+if st.get("errors"): bad.append(f"{st['errors']} page errors")
 if st["p95"] > base["p95"] * 1.10 + 0.5: bad.append(f"frame p95 {st['p95']} ms vs baseline {base['p95']}")
 if st["fps"] < base["fps"] * 0.9 - 1: bad.append(f"fps {st['fps']} vs baseline {base['fps']}")
 if st["scrubMedian"] > max(50, base["scrubMedian"] * 1.25): bad.append(f"scrub {st['scrubMedian']} ms vs {base['scrubMedian']}")

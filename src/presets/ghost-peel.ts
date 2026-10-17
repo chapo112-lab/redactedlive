@@ -1,3 +1,4 @@
+import { rand } from "../rng";
 /** Ghost Peel: unchanged from Phase 0 (openmosh ghost + color-peel inside the ghosts). */
 import { PEEL, GHOST } from "../shaders";
 import { compile, target, freeTargets, pass, draw, type Target } from "../gl";
@@ -25,7 +26,7 @@ export const ghostPeel: Preset = {
       resize(W, H) { freeTargets(gl, [plate, ...hist]); plate = target(gl, W, H); hist = [target(gl, W, H), target(gl, W, H)]; },
       render(f) {
         const L = look(f.mayhem), h = Math.min(1, Math.max(f.hit, f.burst));
-        if (f.beat) angleJitter = (Math.random() - 0.5) * 60 * f.mayhem;
+        if (f.beat) angleJitter = (rand() - 0.5) * 60 * f.mayhem;
         pass(gl, P, f.base.t, plate, f.time);
         gl.uniform1f(P.u("u_amount"), L.peel.amount); gl.uniform1f(P.u("u_offset"), L.peel.offset);
         gl.uniform1f(P.u("u_zap"), L.peel.zap * (1 + f.burst)); gl.uniform1f(P.u("u_hit"), Math.max(0.85 * f.hit, f.burst));

@@ -2,7 +2,8 @@ import { COVER, STATIC } from "./shaders";
 import { AudioEngine } from "./audio";
 import { fitCard } from "./fitcard";
 import { wordShapes } from "./wordshapes";
-import { analyzeSong, HitCursor, BANDS, type Band, type HitMap } from "./hits";
+import { analyzeSong, HitCursor, BANDS, featAt, type Band, type HitMap, type Analysis } from "./hits";
+import { reseed, rand } from "./rng";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
 import { PRESETS, ICONS, STARRED, type FrameIn } from "./presets";
 import { Bloom, loadPacks, type Tone } from "./bloom";
@@ -268,6 +269,7 @@ const HIT_LABEL: Record<HitMode, string> = { kick: "🥁 Kick", snare: "🪘 Sna
 let hitMode: HitMode = (localStorage.getItem("redactedlive.hits") as HitMode) || "kick";
 if (!HIT_MODES.includes(hitMode)) hitMode = "kick";
 let seekHooked: HTMLAudioElement | null = null;
+let analysis: Analysis | null = null, onAnalysis = (_a: Analysis) => {};
 let hitMap: HitMap | null = null, cursors: Record<Band, HitCursor> | null = null, analyzing = -1, randBand: Band = "kick", randLeft = 8;
 const hitLog: { t: number; lag: number; band: string }[] = [];
 const hitsBtn = $<HTMLButtonElement>("hits-on");
@@ -279,10 +281,10 @@ function showHits() {
 hitsBtn.onclick = () => { hitMode = HIT_MODES[(HIT_MODES.indexOf(hitMode) + 1) % HIT_MODES.length]!; localStorage.setItem("redactedlive.hits", hitMode); showHits(); };
 showHits();
 async function analyze(f: File) {
-  hitMap = null; cursors = null; analyzing = 0; showHits();
+  hitMap = null; cursors = null; analysis = null; analyzing = 0; showHits();
   try {
-    const m = await analyzeSong(f, (p) => { analyzing = p; showHits(); });
-    hitMap = m; cursors = Object.fromEntries(BANDS.map((b) => [b, new HitCursor(m[b])])) as Record<Band, HitCursor>;
+    const an = await analyzeSong(f, (p) => { analyzing = p; showHits(); });
+    analysis = an; const m = an.hits; hitMap = m; onAnalysis(an); cursors = Object.fromEntries(BANDS.map((b) => [b, new HitCursor(m[b])])) as Record<Band, HitCursor>;
   } catch (e) { console.warn("analysis failed", e); }
   analyzing = -1; showHits();
 }
@@ -293,11 +295,12 @@ function songHit(): boolean | null {
   if (el !== seekHooked) { seekHooked = el; el.addEventListener("seeked", () => { if (cursors) for (const b of BANDS) cursors[b].reset(el.currentTime); }); }
   const t = el.currentTime, on: Partial<Record<Band, number[]>> = {};
   for (const b of BANDS) { const h = cursors[b].step(t); if (h.length) on[b] = h; }
+  if (on.cymbal && !el.paused) trackHi = true;
   const crossed = BANDS.filter((b) => on[b] !== undefined);
   if (el.paused || !crossed.length) return false;
   let band: string | null = null;
   if (hitMode === "all") band = crossed.join("+");
-  else if (hitMode === "random") { if (crossed.includes(randBand)) { band = randBand; if (--randLeft <= 0) { randBand = BANDS[Math.floor(Math.random() * 4)]!; randLeft = 8; } } }
+  else if (hitMode === "random") { if (crossed.includes(randBand)) { band = randBand; if (--randLeft <= 0) { randBand = BANDS[Math.floor(rand() * 4)]!; randLeft = 8; } } }
   else if (crossed.includes(hitMode)) band = hitMode;
   if (!band) return false;
   for (const b of crossed.filter((b) => band!.split("+").includes(b))) for (const o of on[b]!) hitLog.push({ t: o, lag: +(t - o).toFixed(3), band: b }); if (hitLog.length > 4000) hitLog.shift();
@@ -307,8 +310,22 @@ function songHit(): boolean | null {
 (window as any).__seekTo = (t: number) => { if (audio.el) { audio.el.currentTime = t; void audio.el.play(); } };
 (window as any).__setHits = (m: HitMode) => { hitMode = m; showHits(); hitLog.length = 0; };
 
+/** Song mode: levels come from the offline track (same every run). "?feel=live" keeps the old live analyser. */
+let liveFeel = new URLSearchParams(location.search).get("feel") === "live" || localStorage.getItem("redactedlive.feel") === "live";
+let trackHi = false;
+const useTrack = () => !!(analysis && audio.el && !liveFeel && !$("mic").classList.contains("on"));
+function readAudio() {
+  const f = audio.read(performance.now() / 1000);
+  if (useTrack()) {
+    const v = featAt(analysis!.feat, audio.el!.currentTime);
+    f.bass = v.bass; f.mid = v.mid; f.hi = v.hi; f.energy = v.energy; f.bassRaw = v.bass; f.hiHit = false; f.bpm = Math.round(analysis!.grid.bpm);
+  }
+  return f;
+}
+{ const lf = $<HTMLInputElement>("live-feel"); lf.checked = liveFeel; lf.onchange = () => (window as any).__feel(lf.checked ? "live" : "track"); }
+(window as any).__feel = (v?: "live" | "track") => { if (v) { liveFeel = v === "live"; localStorage.setItem("redactedlive.feel", v); } return liveFeel ? "live" : "track"; };
 let latest = audio.read(0), pendingBeat = false, pendingHi = false, kickPeak = 0, beatAt = -1, hiAt = -1;
-setInterval(() => { const f = audio.read(performance.now() / 1000); latest = f; const now = performance.now(); kickPeak = Math.max(kickPeak * 0.9, f.bassRaw); const sh = songHit(); if (sh ?? f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit) { pendingHi = true; hiAt = now; } }, 8);
+setInterval(() => { const f = readAudio(); latest = f; trackHi = false; const now = performance.now(); kickPeak = Math.max(kickPeak * 0.9, f.bassRaw); const sh = songHit(); if (sh ?? f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit || trackHi) { pendingHi = true; hiAt = now; } }, 8);
 
 // ---------- Look state ----------
 let frozen = false;
@@ -333,6 +350,8 @@ function frame(nowMs: number) {
 }
 function renderFrame(nowMs: number) {
   const dt = Math.min(0.1, (nowMs - last) / 1000); last = nowMs;
+  const songT = audio.el && analysis && !liveFeel ? audio.el.currentTime : -1;
+  reseed(songT >= 0 ? Math.round(songT * 60) : stats.frames);
   fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = `${stats.fps} fps · ${perf.p95().toFixed(1)} ms`; stats.frameP95 = +perf.p95().toFixed(2); stats.frameAvg = +perf.avg().toFixed(2); }
   stats.frames++;
   const a = { ...latest, beat: pendingBeat, hiHit: pendingHi }; pendingBeat = false; pendingHi = false;
@@ -374,7 +393,7 @@ function renderFrame(nowMs: number) {
     srcTex = camTex; sw = camVideo.videoWidth; sh = camVideo.videoHeight;
   } else { const pic = cur ?? placeholderPic; if (!pic) return; srcTex = pic.t; sw = pic.w; sh = pic.h; }
   if (frozen) return;
-  const time = (nowMs - t0) / 1000;
+  const time = songT >= 0 ? songT : (nowMs - t0) / 1000;
   gl.viewport(0, 0, W, H);
   pass(gl, progCover, srcTex, base, time);
   gl.uniform2f(progCover.u("u_res"), W, H); gl.uniform2f(progCover.u("u_img"), sw, sh); gl.uniform1f(progCover.u("u_zoom"), zoom);
@@ -464,7 +483,7 @@ const flash = (id: string) => { const b = $(id); b.classList.add("flash"); setTi
 const actions: Record<string, () => void> = {
   prev: () => { step(-1); flash("pad-prev"); },
   next: () => { step(1); flash("pad-next"); },
-  shuffle: () => { const l = pool(); if (l.length > 1) { let p = cur; while (p === cur) p = l[Math.floor(Math.random() * l.length)]!; cur = p; renderThumbs(); } flash("pad-shuffle"); },
+  shuffle: () => { const l = pool(); if (l.length > 1) { let p = cur; while (p === cur) p = l[Math.floor(rand() * l.length)]!; cur = p; renderThumbs(); } flash("pad-shuffle"); },
   burst: () => { burst = 1; burstFired = true; if (PRESETS[presetIdx]!.beatZoom) zoom = 1.06; flash("pad-burst"); },
   cycle: () => { beatCycle = !beatCycle; $("pad-cycle").classList.toggle("on", beatCycle); },
   static: () => { staticOn = !staticOn; $("pad-static").classList.toggle("on", staticOn); },

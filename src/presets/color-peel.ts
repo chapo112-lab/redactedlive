@@ -1,3 +1,4 @@
+import { rand } from "../rng";
 /** Color Peel on its own: RGB outlines peel off the picture and zap out on every beat (openmosh color-peel). */
 import { PEEL } from "../shaders";
 import { compile, target, freeTargets, pass, draw, type Target } from "../gl";
@@ -11,7 +12,7 @@ export const colorPeel: Preset = {
     return {
       resize(W, H) { freeTargets(gl, [out]); out = target(gl, W, H); },
       render(f) {
-        if (f.beat) { env = 1; angle = (angle + 45 + Math.random() * 90) % 360; }
+        if (f.beat) { env = 1; angle = (angle + 45 + rand() * 90) % 360; }
         env *= Math.exp(-f.dt / 0.12); // openmosh default zap length 0.12 s
         const m = f.mayhem, h = Math.max(env, f.burst);
         pass(gl, P, f.base.t, out, f.time);

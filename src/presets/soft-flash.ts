@@ -1,3 +1,4 @@
+import { rand } from "../rng";
 /**
  * Soft Flash ⭐ — same energy, no strobing (approved from the flash study of Kevin's video).
  *  - No inverts (Kevin: the appeal is the colors and shapes). INVERTS stays as an off switch.
@@ -79,7 +80,7 @@ export const softFlash: Preset = {
             st.swings++;
           } else if (INVERTS) st.capped++;
           pop = Math.min(1, pop + 0.5 + 0.3 * f.mayhem);
-          hue = (hue + 150 + Math.random() * 60) % 360;
+          hue = (hue + 150 + rand() * 60) % 360;
         }
         // Invert rises/decays over ≥3 frames (never a one-frame flip).
         const k = 1 - Math.exp(-f.dt / 0.05);
