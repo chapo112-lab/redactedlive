@@ -10,13 +10,43 @@ export interface ExportJob {
   onProgress(p: number, label: string): void;
   cancelled(): boolean;
 }
-export const ENDING_SECONDS = 3;
+/** Length of the built-in fallback ending (used only if the hearts-burst clip can't load). */
+const FALLBACK_ENDING = 3;
+let endVid: HTMLVideoElement | null = null;
+/** Kevin's CHAPO hearts-burst clip (public/brand/ending-heartburst.mp4, 3.6 s). */
+async function loadEndVideo(): Promise<HTMLVideoElement | null> {
+  if (endVid) return endVid;
+  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = "/brand/ending-heartburst.mp4";
+  const ok = await new Promise<boolean>((r) => { v.onloadeddata = () => r(true); v.onerror = () => r(false); setTimeout(() => r(false), 8000); });
+  return (endVid = ok && isFinite(v.duration) ? v : null);
+}
+export const endingSeconds = () => (endVid ? Math.round(endVid.duration * 10) / 10 : FALLBACK_ENDING);
+const seekTo = (v: HTMLVideoElement, t: number) => new Promise<void>((r) => {
+  if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return r();
+  const done = () => { v.removeEventListener("seeked", done); r(); }; v.addEventListener("seeked", done); v.currentTime = t;
+});
+/** One ending frame: the clip fitted inside the frame on black (vertical gets bars top/bottom). Same frame every export. */
+export async function drawEndingFrame(c: CanvasRenderingContext2D, W: number, H: number, t: number) {
+  const v = endVid; if (!v) { drawEnding(c, W, H, t); return; }
+  await seekTo(v, Math.min(v.duration - 0.001, Math.max(0, t)));
+  c.fillStyle = "#000"; c.fillRect(0, 0, W, H);
+  const k = Math.min(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
+  c.drawImage(v, (W - w) / 2, (H - h) / 2, w, h);
+}
+/** Play the ending into a small canvas (export dialog preview). */
+export async function previewEnding(c: CanvasRenderingContext2D, W: number, H: number) {
+  await preloadBrand(); const v = endVid;
+  if (!v) { const t0 = performance.now(); const step = () => { const t = (performance.now() - t0) / 1000; drawEnding(c, W, H, Math.min(t, FALLBACK_ENDING - 0.01)); if (t < FALLBACK_ENDING) requestAnimationFrame(step); }; step(); return; }
+  v.currentTime = 0; await v.play().catch(() => {});
+  const step = () => { c.fillStyle = "#000"; c.fillRect(0, 0, W, H); const k = Math.min(W / v.videoWidth, H / v.videoHeight); c.drawImage(v, (W - v.videoWidth * k) / 2, (H - v.videoHeight * k) / 2, v.videoWidth * k, v.videoHeight * k); if (!v.ended && !v.paused) requestAnimationFrame(step); }; step();
+}
 
 const loadImg = (src: string) => new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; });
 let logo: HTMLImageElement | null = null, endCat: HTMLImageElement | null = null;
 export async function preloadBrand() {
   logo ??= await loadImg("/brand/cat-logo.png").catch(() => null);
   endCat ??= await loadImg("/sprites/chapo/chapo_neon_tube_redacted_happy_1x1.webp").catch(() => null);
+  await loadEndVideo();
 }
 /** Cat-head logo, bottom-left. */
 export function drawWatermark(c: CanvasRenderingContext2D, W: number, H: number) {
@@ -31,7 +61,7 @@ function heart(c: CanvasRenderingContext2D, x: number, y: number, r: number) {
   c.bezierCurveTo(x + r * 0.45, y - r * 1.15, x + r * 1.1, y - r * 0.45, x, y + r * 0.35);
   c.closePath(); c.fill();
 }
-/** CHAPO ending: the redacted neon CHAPO pops in and hearts burst out. t in [0, ENDING_SECONDS). Deterministic. */
+/** Fallback ending (drawn) if the clip is missing: the redacted neon CHAPO pops in and hearts burst out. Deterministic. */
 export function drawEnding(c: CanvasRenderingContext2D, W: number, H: number, t: number) {
   const S = Math.min(W, H), cx = W / 2, cy = H / 2;
   c.fillStyle = "#07050c"; c.fillRect(0, 0, W, H);
@@ -57,7 +87,7 @@ export function drawEnding(c: CanvasRenderingContext2D, W: number, H: number, t:
     }
   }
   c.globalAlpha = 1;
-  const fade = Math.max(0, (t - (ENDING_SECONDS - 0.5)) / 0.5);
+  const fade = Math.max(0, (t - (FALLBACK_ENDING - 0.5)) / 0.5);
   if (fade > 0) { c.fillStyle = `rgba(0,0,0,${fade})`; c.fillRect(0, 0, W, H); }
 }
 
@@ -81,7 +111,7 @@ export const canExport = () => typeof VideoEncoder !== "undefined" && typeof Vid
 /** Offline, frame-exact render to MP4 (H.264 + AAC, or Opus where AAC isn't available). */
 export async function exportMp4(job: ExportJob): Promise<{ blob: Blob; audio: string } | null> {
   await preloadBrand();
-  const { W, H, fps } = job, frames = Math.max(1, Math.round((job.end - job.start) * fps)), endFrames = job.ending ? ENDING_SECONDS * fps : 0;
+  const { W, H, fps } = job, frames = Math.max(1, Math.round((job.end - job.start) * fps)), endFrames = job.ending ? Math.round(endingSeconds() * fps) : 0;
   const vcfg = await pickVideoCodec(W, H, fps);
   const ch = Math.min(2, job.song.numberOfChannels), sr = job.song.sampleRate;
   const ac = await pickAudioCodec(sr, ch);
@@ -97,7 +127,7 @@ export async function exportMp4(job: ExportJob): Promise<{ blob: Blob; audio: st
   if (ac) {
     const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => (err = e as Error) });
     aenc.configure(ac.cfg);
-    const n0 = Math.round((total / fps) * sr), s0 = Math.round(job.start * sr), fadeN = Math.round((job.ending ? ENDING_SECONDS : 0.04) * sr);
+    const n0 = Math.round((total / fps) * sr), s0 = Math.round(job.start * sr), fadeN = Math.round((job.ending ? endingSeconds() : 0.04) * sr);
     const src = Array.from({ length: ch }, (_, i) => job.song.getChannelData(i)), CH = 4096;
     for (let off = 0; off < n0; off += CH) {
       const n = Math.min(CH, n0 - off), buf = new Float32Array(n * ch);
@@ -115,7 +145,7 @@ export async function exportMp4(job: ExportJob): Promise<{ blob: Blob; audio: st
     if (job.cancelled()) { venc.close(); return null; }
     if (err) throw err;
     if (i < frames) { job.render(job.start + i / fps, 1 / fps); cx.drawImage(job.glCanvas, 0, 0, W, H); }
-    else drawEnding(cx, W, H, (i - frames) / fps);
+    else await drawEndingFrame(cx, W, H, (i - frames + 0.5) / fps);
     if (job.watermark) drawWatermark(cx, W, H);
     const vf = new VideoFrame(comp, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
     venc.encode(vf, { keyFrame: i % (fps * 2) === 0 }); vf.close();

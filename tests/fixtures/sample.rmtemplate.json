@@ -1,0 +1,338 @@
+{
+ "format": "redacted.liveTemplate",
+ "version": 1,
+ "app": {
+  "name": "redactedLive",
+  "version": "test"
+ },
+ "createdAt": "1970-01-01T00:00:00.000Z",
+ "song": {
+  "name": "Test Song",
+  "duration": 20,
+  "bpm": 120,
+  "grid": {
+   "bpm": 120,
+   "offset": 0.25,
+   "period": 0.5,
+   "perBar": 4
+  }
+ },
+ "take": {
+  "name": "Take 1",
+  "seed": 7
+ },
+ "fps": 30,
+ "pictures": {
+  "count": 4,
+  "names": [
+   "a.jpg",
+   "b.jpg",
+   "c.jpg",
+   "d.jpg"
+  ]
+ },
+ "slots": [
+  {
+   "n": 1,
+   "start": 0,
+   "end": 1.75,
+   "length": 1.75,
+   "startBar": "0.4.50",
+   "endBar": "1.4",
+   "pic": 0,
+   "picName": "a.jpg"
+  },
+  {
+   "n": 2,
+   "start": 1.75,
+   "end": 3.75,
+   "length": 2,
+   "startBar": "1.4",
+   "endBar": "2.4",
+   "pic": 1,
+   "picName": "b.jpg"
+  },
+  {
+   "n": 3,
+   "start": 3.75,
+   "end": 5.75,
+   "length": 2,
+   "startBar": "2.4",
+   "endBar": "3.4",
+   "pic": 2,
+   "picName": "c.jpg"
+  },
+  {
+   "n": 4,
+   "start": 5.75,
+   "end": 7.75,
+   "length": 2,
+   "startBar": "3.4",
+   "endBar": "4.4",
+   "pic": 3,
+   "picName": "d.jpg"
+  },
+  {
+   "n": 5,
+   "start": 7.75,
+   "end": 8,
+   "length": 0.25,
+   "startBar": "4.4",
+   "endBar": "4.4.50",
+   "pic": 0,
+   "picName": "a.jpg"
+  },
+  {
+   "n": 6,
+   "start": 8,
+   "end": 10.25,
+   "length": 2.25,
+   "startBar": "4.4.50",
+   "endBar": "6.1",
+   "pic": 2,
+   "picName": "c.jpg"
+  },
+  {
+   "n": 7,
+   "start": 10.25,
+   "end": 10.75,
+   "length": 0.5,
+   "startBar": "6.1",
+   "endBar": "6.2",
+   "pic": 3,
+   "picName": "d.jpg"
+  },
+  {
+   "n": 8,
+   "start": 10.75,
+   "end": 11.25,
+   "length": 0.5,
+   "startBar": "6.2",
+   "endBar": "6.3",
+   "pic": 0,
+   "picName": "a.jpg"
+  },
+  {
+   "n": 9,
+   "start": 11.25,
+   "end": 11.75,
+   "length": 0.5,
+   "startBar": "6.3",
+   "endBar": "6.4",
+   "pic": 1,
+   "picName": "b.jpg"
+  },
+  {
+   "n": 10,
+   "start": 11.75,
+   "end": 12.25,
+   "length": 0.5,
+   "startBar": "6.4",
+   "endBar": "7.1",
+   "pic": 2,
+   "picName": "c.jpg"
+  },
+  {
+   "n": 11,
+   "start": 12.25,
+   "end": 12.75,
+   "length": 0.5,
+   "startBar": "7.1",
+   "endBar": "7.2",
+   "pic": 3,
+   "picName": "d.jpg"
+  },
+  {
+   "n": 12,
+   "start": 12.75,
+   "end": 13.25,
+   "length": 0.5,
+   "startBar": "7.2",
+   "endBar": "7.3",
+   "pic": 0,
+   "picName": "a.jpg"
+  },
+  {
+   "n": 13,
+   "start": 13.25,
+   "end": 13.75,
+   "length": 0.5,
+   "startBar": "7.3",
+   "endBar": "7.4",
+   "pic": 1,
+   "picName": "b.jpg"
+  },
+  {
+   "n": 14,
+   "start": 13.75,
+   "end": 14.25,
+   "length": 0.5,
+   "startBar": "7.4",
+   "endBar": "8.1",
+   "pic": 2,
+   "picName": "c.jpg"
+  },
+  {
+   "n": 15,
+   "start": 14.25,
+   "end": 14.75,
+   "length": 0.5,
+   "startBar": "8.1",
+   "endBar": "8.2",
+   "pic": 3,
+   "picName": "d.jpg"
+  },
+  {
+   "n": 16,
+   "start": 14.75,
+   "end": 15.25,
+   "length": 0.5,
+   "startBar": "8.2",
+   "endBar": "8.3",
+   "pic": 0,
+   "picName": "a.jpg"
+  },
+  {
+   "n": 17,
+   "start": 15.25,
+   "end": 15.75,
+   "length": 0.5,
+   "startBar": "8.3",
+   "endBar": "8.4",
+   "pic": 1,
+   "picName": "b.jpg"
+  },
+  {
+   "n": 18,
+   "start": 15.75,
+   "end": 16.25,
+   "length": 0.5,
+   "startBar": "8.4",
+   "endBar": "9.1",
+   "pic": 2,
+   "picName": "c.jpg"
+  },
+  {
+   "n": 19,
+   "start": 16.25,
+   "end": 16.75,
+   "length": 0.5,
+   "startBar": "9.1",
+   "endBar": "9.2",
+   "pic": 3,
+   "picName": "d.jpg"
+  },
+  {
+   "n": 20,
+   "start": 16.75,
+   "end": 17.25,
+   "length": 0.5,
+   "startBar": "9.2",
+   "endBar": "9.3",
+   "pic": 0,
+   "picName": "a.jpg"
+  },
+  {
+   "n": 21,
+   "start": 17.25,
+   "end": 17.75,
+   "length": 0.5,
+   "startBar": "9.3",
+   "endBar": "9.4",
+   "pic": 1,
+   "picName": "b.jpg"
+  },
+  {
+   "n": 22,
+   "start": 17.75,
+   "end": 18.25,
+   "length": 0.5,
+   "startBar": "9.4",
+   "endBar": "10.1",
+   "pic": 2,
+   "picName": "c.jpg"
+  },
+  {
+   "n": 23,
+   "start": 18.25,
+   "end": 18.75,
+   "length": 0.5,
+   "startBar": "10.1",
+   "endBar": "10.2",
+   "pic": 3,
+   "picName": "d.jpg"
+  },
+  {
+   "n": 24,
+   "start": 18.75,
+   "end": 19.25,
+   "length": 0.5,
+   "startBar": "10.2",
+   "endBar": "10.3",
+   "pic": 0,
+   "picName": "a.jpg"
+  },
+  {
+   "n": 25,
+   "start": 19.25,
+   "end": 19.75,
+   "length": 0.5,
+   "startBar": "10.3",
+   "endBar": "10.4",
+   "pic": 1,
+   "picName": "b.jpg"
+  },
+  {
+   "n": 26,
+   "start": 19.75,
+   "end": 20,
+   "length": 0.25,
+   "startBar": "10.4",
+   "endBar": "10.4.50",
+   "pic": 2,
+   "picName": "c.jpg"
+  }
+ ],
+ "looks": [
+  {
+   "preset": "ghost-peel",
+   "name": "GHOST-PEEL",
+   "start": 0,
+   "end": 4.1,
+   "startBar": "0.4.50"
+  },
+  {
+   "preset": "color-peel",
+   "name": "COLOR-PEEL",
+   "start": 4.1,
+   "end": 15,
+   "startBar": "2.4.69"
+  },
+  {
+   "preset": "holo-drift",
+   "name": "HOLO-DRIFT",
+   "start": 15,
+   "end": 20,
+   "startBar": "8.2.50"
+  }
+ ],
+ "effects": [
+  {
+   "type": "burst",
+   "t": 6,
+   "bar": "3.4.50"
+  },
+  {
+   "type": "mayhem",
+   "t": 10,
+   "bar": "5.4.50",
+   "v": 0.9
+  },
+  {
+   "type": "freeze",
+   "t": 12,
+   "bar": "6.4.50",
+   "until": 13.5
+  }
+ ]
+}
