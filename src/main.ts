@@ -138,7 +138,11 @@ const isAudio = (f: File) => f.type.startsWith("audio/") || AUDIO_EXT.test(f.nam
 const isImage = (f: File) => f.type.startsWith("image/") || IMAGE_EXT.test(f.name);
 async function addFiles(files: FileList | File[]) {
   const list = [...files];
-  const imgs = list.filter(isImage), songs = list.filter((f) => isAudio(f) && !isImage(f));
+  let imgs = list.filter(isImage); const songs = list.filter((f) => isAudio(f) && !isImage(f));
+  // Lyric card files (named like the take's cards) go to the lyric lane, never into the pictures.
+  const cardNames = lyricCardNames();
+  const cards = imgs.filter((f) => cardNames.has(cardKey(f.name)));
+  if (cards.length) { imgs = imgs.filter((f) => !cards.includes(f)); await addCards(cards); }
   for (const f of imgs) { try { const p = await makePic(f, URL.createObjectURL(f)); p.name = f.name; pics.push(p); } catch { /* unreadable image */ } }
   if (!cur && pics.length) cur = pics[0]!;
   if (songs[0]) await startFile(songs[0]);
@@ -744,11 +748,12 @@ function selectTake(i: number) {
 }
 function renderTakes() {
   const sel = $<HTMLSelectElement>("take-sel");
-  sel.innerHTML = `<option value="-1">No take (just play)</option>` + takes.map((t, i) => `<option value="${i}">${t.name} · ${t.events.length} moves</option>`).join("") + `<option value="new">＋ New take</option>`;
+  sel.innerHTML = `<option value="-1">No take (just play)</option>` + takes.map((t, i) => `<option value="${i}">${t.name} · ${t.events.length} moves</option>`).join("") + `<option value="new">＋ New take</option>` + (takes.length ? `<option value="clear">🗑 Clear saved takes for this song…</option>` : "");
   sel.value = take ? String(takes.indexOf(take)) : "-1";
 }
 $<HTMLSelectElement>("take-sel").onchange = (e) => {
   const v = (e.target as HTMLSelectElement).value;
+  if (v === "clear") { if (confirm(`Delete all ${takes.length} saved take(s) for "${songKey}"? Lyric card pictures are kept.`)) { takes = []; saveTakes(songKey, takes); selectTake(-1); showLyricLock(); status("Saved takes cleared."); } renderTakes(); return; }
   if (v === "new") { newTake(); selectTake(takes.length - 1); } else selectTake(+v);
   renderTakes();
 };
@@ -1025,7 +1030,10 @@ async function loadLyricCards(tk: Take) {
     if (lyricTex.has(k)) continue;
     const b = await loadCard(songKey, k); if (b) { try { await putCard(k, b, false); } catch { /* bad file */ } } else if (k === cardKey(l.card)) miss++;
   }
-  if (miss) status(`${miss} lyric card picture(s) missing — use Import Template again and pick the cards too.`);
+  await rescueCardPictures();
+  miss = (tk.lyrics ?? []).filter((l) => !lyricTex.has(cardKey(l.card))).length;
+  if (miss) status(`${miss} lyric card picture(s) missing — click 📥 Import Template and pick the preset .zip.`);
+  else if (!tk.align && tk.lyrics?.length) status("This lyric take is from an older preset — re-import the new preset .zip for corrected timing + Auto-align.");
 }
 /** Unpack zips, keep everything else. */
 async function expandFiles(list: File[]): Promise<File[]> {
@@ -1086,12 +1094,27 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
   }
   const al = autoAlign(tk, true);
   const alMsg = !tk.align ? "" : !al ? "" : al.score < 0.2 ? " Auto-align: couldn't match this song confidently — use the Lyrics offset buttons." : ` Auto-aligned ${al.shift >= 0 ? "+" : ""}${al.shift.toFixed(2)} s (match ${(al.score * 100).toFixed(0)}%).`;
+  // A fresh import replaces earlier imports of the same template (old times / old versions).
+  const stale = takes.filter((t) => t.name === tk.name || (t.lyrics?.length && t.name.endsWith("(imported)")));
+  if (stale.length) { takes = takes.filter((t) => !stale.includes(t)); if (take && stale.includes(take)) take = null; }
   takes.push(tk); saveTakes(songKey, takes); renderTakes();
   selectTake(takes.length - 1); renderTakes(); showLyricLock(); tl.invalidate();
   const nl = tk.lyrics?.length ?? 0, open = tpl.slots.length - nl;
   status(`Imported "${tk.name}": ${nl} locked lyric cards${v916 ? ` (+${v916} vertical)` : ""}, ${open} open slots, ${tpl.looks.length} looks.` + (missing.length ? ` ${missing.length} card picture(s) not picked — they show as black.` : "") + (warn.length ? " (song mismatch accepted)" : "") + alMsg);
   if (missing.length && nl) askForCards(tk, missing);
   (window as any).__lastImport = { lyrics: nl, cards: found, cards916: v916, missing, warnings: warn };
+}
+/** File names (lower-case, any folder) of the current take's lyric cards, 16:9 and 9:16. */
+function lyricCardNames(): Set<string> { const s = new Set<string>(); for (const l of take?.lyrics ?? []) { s.add(cardKey(l.card)); s.add(card916(l.card)); } return s; }
+/** Pictures that are really lyric cards (added before this fix): move them to the lyric lane. */
+async function rescueCardPictures() {
+  const names = lyricCardNames(); if (!names.size) return;
+  const bad = pics.filter((p) => p.name && names.has(cardKey(p.name)));
+  if (!bad.length) return;
+  for (const p of bad) { try { const b = await (await fetch(p.url)).blob(); await putCard(p.name!, b, true); } catch { /* skip */ } removePic(p); }
+  const left = (take?.lyrics ?? []).filter((l) => !lyricTex.has(cardKey(l.card))).length;
+  status(`Moved ${bad.length} lyric card${bad.length === 1 ? "" : "s"} out of Pictures onto the LYRICS lane.` + (left ? ` ${left} still missing.` : " All cards in place ✓"));
+  tl.invalidate();
 }
 /** Cards missing after import: offer a folder picker right away (needs a click, so it's a dialog button). */
 let cardsFor: Take | null = null;
