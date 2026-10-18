@@ -663,7 +663,7 @@ function renderBoard() {
     t.title = `${p.name} — ${p.blurb}`;
     t.innerHTML = `<div class="art"><span>${ic.emoji}</span></div><div class="name">${p.name}</div>
       <div class="votes"><button class="keep" title="Keep">👍</button><button class="hide" title="${hidden ? "Unhide" : "Hide"}">${hidden ? "↩" : "👎"}</button></div>`;
-    t.addEventListener("click", () => setPreset(i));
+    t.addEventListener("click", () => { clClosedFor = false; setPreset(i); });
     t.querySelector(".keep")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "keep"); });
     t.querySelector(".hide")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "hide"); });
     return t;
@@ -713,8 +713,37 @@ function setPreset(i: number) {
   $("brand-preset").textContent = PRESETS[presetIdx]!.name;
   const u = new URL(location.href); u.searchParams.set("preset", PRESETS[presetIdx]!.id); history.replaceState(null, "", u);
   renderBoard();
-  $("cl-tune").hidden = PRESETS[presetIdx]!.id !== "static-comb";
+  if (PRESETS[presetIdx]!.id !== "static-comb") $("cl-tune").hidden = true;
+  else if (before !== presetIdx || !clClosedFor) { $("cl-tune").hidden = false; clClosedFor = false; placeCombPanel(); }
 }
+// v0.17.3: Static Comb look panel: ✕ / Esc close, – collapse, drag to move (position saved), kept clear of the
+// bottom-right controls (clamped to the window; default top-left of the stage).
+let clClosedFor = false;
+const CL_POS = "redactedlive.combPanel";
+function placeCombPanel() {
+  const el = $("cl-tune"); let pos: { x: number; y: number; min?: boolean } | null = null;
+  try { pos = JSON.parse(localStorage.getItem(CL_POS) || "null"); } catch { /* ignore */ }
+  el.classList.toggle("min", !!pos?.min);
+  const r = el.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  let x = pos?.x ?? 12, y = pos?.y ?? 120;
+  x = Math.max(0, Math.min(x, W - r.width)); y = Math.max(0, Math.min(y, H - r.height));
+  // never sit over the bottom-right corner controls
+  if (x + r.width > W - 320 && y + r.height > H - 180) y = Math.max(0, H - 180 - r.height);
+  el.style.left = x + "px"; el.style.top = y + "px";
+}
+function saveCombPanel() { const el = $("cl-tune"); localStorage.setItem(CL_POS, JSON.stringify({ x: parseFloat(el.style.left) || 12, y: parseFloat(el.style.top) || 120, min: el.classList.contains("min") })); }
+function closeCombPanel() { $("cl-tune").hidden = true; clClosedFor = true; }
+$("cl-close").onclick = closeCombPanel;
+$("cl-min").onclick = () => { const el = $("cl-tune"); el.classList.toggle("min"); $("cl-min").textContent = el.classList.contains("min") ? "+" : "–"; saveCombPanel(); placeCombPanel(); };
+$("cl-head").addEventListener("pointerdown", (e) => {
+  if ((e.target as HTMLElement).closest("button")) return;
+  const el = $("cl-tune"), sx = e.clientX - el.offsetLeft, sy = e.clientY - el.offsetTop;
+  const mv = (ev: PointerEvent) => { el.style.left = ev.clientX - sx + "px"; el.style.top = ev.clientY - sy + "px"; };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); saveCombPanel(); placeCombPanel(); saveCombPanel(); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
+});
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("cl-tune").hidden) { closeCombPanel(); e.stopPropagation(); } }, true);
+addEventListener("resize", () => { if (!$("cl-tune").hidden) placeCombPanel(); });
 function syncCombLookUi() { $<HTMLInputElement>("cl-str").value = String(combLook.strength); $<HTMLInputElement>("cl-tooth").value = String(combLook.tooth); $<HTMLSelectElement>("cl-dir").value = combLook.dir; $<HTMLSelectElement>("cl-mask").value = combLook.mask; $<HTMLSelectElement>("cl-follow").value = combLook.follow; }
 syncCombLookUi();
 $("cl-str").oninput = (e) => setCombLook({ strength: +(e.target as HTMLInputElement).value });

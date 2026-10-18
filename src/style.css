@@ -175,3 +175,10 @@ button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 #motion-pop .ng-row > * { flex: 0 0 auto; }
 #motion-pop .dim.ng-row { display: block; }
 .cp-bad{color:#ffb020;font-weight:700}
+
+#cl-tune{position:fixed;left:12px;top:120px;z-index:30;background:#120a2aee;padding:6px 10px 8px;border-radius:10px;max-width:340px;box-shadow:0 6px 24px #000a;display:block}
+#cl-tune[hidden]{display:none}
+#cl-head{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:move;user-select:none}
+#cl-head button{padding:0 6px;cursor:pointer}
+#cl-body{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+#cl-tune.min #cl-body{display:none}
