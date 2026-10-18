@@ -1,0 +1,391 @@
+{
+ "format": "redacted.liveTemplate",
+ "version": 1,
+ "app": {
+  "name": "make_lyric_template",
+  "version": "1"
+ },
+ "createdAt": "2026-10-18T02:39:53.345855+00:00",
+ "song": {
+  "name": "Song2 Symbols",
+  "duration": 26.749,
+  "bpm": 107.67,
+  "grid": {
+   "bpm": 107.67,
+   "offset": 0.23,
+   "period": 0.5572582892170521,
+   "perBar": 4
+  }
+ },
+ "take": {
+  "name": "Lyrics",
+  "seed": 1
+ },
+ "fps": 30,
+ "pictures": {
+  "count": 0,
+  "names": []
+ },
+ "slots": [
+  {
+   "n": 1,
+   "start": 0.0,
+   "end": 0.836,
+   "length": 0.836,
+   "startBar": "0.4.58",
+   "endBar": "1.2.08",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 2,
+   "start": 0.836,
+   "end": 2.043,
+   "length": 1.207,
+   "startBar": "1.2.08",
+   "endBar": "1.4.25",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/001-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 3,
+   "start": 2.043,
+   "end": 2.159,
+   "length": 0.116,
+   "startBar": "1.4.25",
+   "endBar": "1.4.46",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 4,
+   "start": 2.159,
+   "end": 4.017,
+   "length": 1.858,
+   "startBar": "1.4.46",
+   "endBar": "2.3.79",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/002-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 5,
+   "start": 4.029,
+   "end": 4.563,
+   "length": 0.534,
+   "startBar": "2.3.81",
+   "endBar": "2.4.77",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/003-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 6,
+   "start": 4.574,
+   "end": 4.841,
+   "length": 0.267,
+   "startBar": "2.4.79",
+   "endBar": "3.1.27",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/004-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 7,
+   "start": 4.841,
+   "end": 5.166,
+   "length": 0.325,
+   "startBar": "3.1.27",
+   "endBar": "3.1.85",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 8,
+   "start": 5.166,
+   "end": 5.422,
+   "length": 0.256,
+   "startBar": "3.1.85",
+   "endBar": "3.2.31",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/005-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 9,
+   "start": 5.422,
+   "end": 5.712,
+   "length": 0.29,
+   "startBar": "3.2.31",
+   "endBar": "3.2.83",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 10,
+   "start": 5.712,
+   "end": 6.014,
+   "length": 0.302,
+   "startBar": "3.2.83",
+   "endBar": "3.3.37",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/006-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 11,
+   "start": 6.014,
+   "end": 8.0,
+   "length": 1.986,
+   "startBar": "3.3.37",
+   "endBar": "4.2.94",
+   "pic": -1,
+   "type": "lyric",
+   "words": "dip",
+   "card": "cards/007-dip.png",
+   "locked": true
+  },
+  {
+   "n": 12,
+   "start": 8.0,
+   "end": 8.266,
+   "length": 0.266,
+   "startBar": "4.2.94",
+   "endBar": "4.3.42",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 13,
+   "start": 8.266,
+   "end": 9.021,
+   "length": 0.755,
+   "startBar": "4.3.42",
+   "endBar": "4.4.77",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/008-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 14,
+   "start": 9.033,
+   "end": 9.3,
+   "length": 0.267,
+   "startBar": "4.4.79",
+   "endBar": "5.1.27",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/009-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 15,
+   "start": 9.3,
+   "end": 9.451,
+   "length": 0.151,
+   "startBar": "5.1.27",
+   "endBar": "5.1.54",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 16,
+   "start": 9.451,
+   "end": 9.857,
+   "length": 0.406,
+   "startBar": "5.1.54",
+   "endBar": "5.2.27",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/010-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 17,
+   "start": 9.857,
+   "end": 10.693,
+   "length": 0.836,
+   "startBar": "5.2.27",
+   "endBar": "5.3.77",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 18,
+   "start": 10.693,
+   "end": 10.948,
+   "length": 0.255,
+   "startBar": "5.3.77",
+   "endBar": "5.4.23",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/011-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 19,
+   "start": 10.96,
+   "end": 11.505,
+   "length": 0.545,
+   "startBar": "5.4.25",
+   "endBar": "6.1.23",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/012-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 20,
+   "start": 11.517,
+   "end": 11.865,
+   "length": 0.348,
+   "startBar": "6.1.25",
+   "endBar": "6.1.87",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/013-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 21,
+   "start": 11.865,
+   "end": 11.889,
+   "length": 0.024,
+   "startBar": "6.1.87",
+   "endBar": "6.1.92",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 22,
+   "start": 11.889,
+   "end": 12.214,
+   "length": 0.325,
+   "startBar": "6.1.92",
+   "endBar": "6.2.50",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/014-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 23,
+   "start": 12.214,
+   "end": 12.666,
+   "length": 0.452,
+   "startBar": "6.2.50",
+   "endBar": "6.3.31",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 24,
+   "start": 12.666,
+   "end": 16.544,
+   "length": 3.878,
+   "startBar": "6.3.31",
+   "endBar": "8.2.27",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/015-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 25,
+   "start": 16.544,
+   "end": 16.753,
+   "length": 0.209,
+   "startBar": "8.2.27",
+   "endBar": "8.2.65",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 26,
+   "start": 16.753,
+   "end": 18.797,
+   "length": 2.044,
+   "startBar": "8.2.65",
+   "endBar": "9.2.31",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/016-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 27,
+   "start": 18.797,
+   "end": 19.911,
+   "length": 1.114,
+   "startBar": "9.2.31",
+   "endBar": "9.4.31",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 28,
+   "start": 19.911,
+   "end": 21.711,
+   "length": 1.8,
+   "startBar": "9.4.31",
+   "endBar": "10.3.54",
+   "pic": -1,
+   "type": "lyric",
+   "words": "vocal chant",
+   "card": "cards/017-vocal-chant.png",
+   "locked": true
+  },
+  {
+   "n": 29,
+   "start": 21.711,
+   "end": 22.0,
+   "length": 0.289,
+   "startBar": "10.3.54",
+   "endBar": "10.4.06",
+   "pic": -1,
+   "type": "picture"
+  },
+  {
+   "n": 30,
+   "start": 22.0,
+   "end": 26.749,
+   "length": 4.749,
+   "startBar": "10.4.06",
+   "endBar": "12.4.58",
+   "pic": -1,
+   "type": "lyric",
+   "words": "soft tail",
+   "card": "cards/018-soft-tail.png",
+   "locked": true
+  }
+ ],
+ "looks": [],
+ "effects": [],
+ "align": {
+  "rate": 100,
+  "env": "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"
+ }
+}
