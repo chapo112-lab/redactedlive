@@ -4,6 +4,7 @@ import { AudioEngine } from "./audio";
 import { fitCard } from "./fitcard";
 import { wordShapes } from "./wordshapes";
 import { analyzeSong, HitCursor, BANDS, featAt, gridBeat, type Band, type HitMap, type Analysis } from "./hits";
+import { applyComb, combDrive, COMB_OFF, type CombState } from "./comb";
 import { loadMotion, motionFrame, drawMotion, motionSets, MOTION_OFF, GROUPS, type MotionState } from "./motion";
 import { reseed, rand } from "./rng";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
@@ -803,11 +804,36 @@ function motionAt(t: number): MotionState {
   if (take && !recording) { let v: MotionState | null = null; for (const e of take.events) { if (e.t > t + 1e-9) break; if (e.type === "motion") v = e.v; } if (v) return v; }
   return mo;
 }
+// ---- Static Comb (v0.17): jagged per-line displacement on the shape layer only ----
+let comb: CombState = { ...COMB_OFF, ...JSON.parse(localStorage.getItem("redactedlive.comb") || "{}"), on: false };
+let beatCache: number[] = [];
+function beatTimes() { if (!analysis) return []; const g = analysis.grid; if (!beatCache.length || beatCache[0] !== g.offset) { beatCache = []; for (let t = g.offset; t < analysis.duration; t += g.period) beatCache.push(t); } return beatCache; }
+function setComb(p: Partial<CombState>) {
+  comb = { ...comb, ...p }; localStorage.setItem("redactedlive.comb", JSON.stringify(comb));
+  if (comb.on && !mo.on) setMotion({ on: true });
+  $<HTMLInputElement>("cb-on").checked = comb.on; $<HTMLSelectElement>("cb-dir").value = comb.dir; $<HTMLSelectElement>("cb-mask").value = comb.mask;
+  $<HTMLInputElement>("cb-band").value = String(comb.band); $<HTMLSelectElement>("cb-follow").value = comb.follow; $<HTMLInputElement>("cb-amt").value = String(comb.amount);
+  ($("cb-band-row") as HTMLElement).style.opacity = comb.mask === "outline" || comb.mask === "peel-line" ? "1" : "0.4";
+}
+$("cb-on").onchange = (e) => setComb({ on: (e.target as HTMLInputElement).checked });
+$("cb-dir").onchange = (e) => setComb({ dir: (e.target as HTMLSelectElement).value as CombState["dir"] });
+$("cb-mask").onchange = (e) => setComb({ mask: (e.target as HTMLSelectElement).value as CombState["mask"] });
+$("cb-band").oninput = (e) => setComb({ band: +(e.target as HTMLInputElement).value });
+$("cb-follow").onchange = (e) => setComb({ follow: (e.target as HTMLSelectElement).value as CombState["follow"] });
+$("cb-amt").oninput = (e) => setComb({ amount: +(e.target as HTMLInputElement).value });
+setComb({});
+(window as any).__comb = { set: setComb, get: () => ({ ...comb }) };
 const motionUsed = () => mo.on || !!take?.events.some((e) => e.type === "motion" && e.v.on);
 function drawMotionAt(c: CanvasRenderingContext2D, W: number, H: number, t: number): boolean {
   const st = motionAt(t); if (!st.on || !analysis) return false;
   const g = analysis.grid, f = motionFrame(st, gridBeat(g, t), g.perBar, take?.seed ?? getSeed());
-  const [img, iw, ih] = picSource(cur); drawMotion(c, W, H, f.bots, img, iw, ih, st.src);
+  const [img, iw, ih] = picSource(cur);
+  const post = comb.on ? (px: Uint8ClampedArray, w: number, h: number) => {
+    const kicks = comb.follow === "beat" ? beatTimes() : analysis!.hits.kick, bass = Math.min(1, featAt(analysis!.feat, t).bass * 1.6);
+    const d = combDrive(t, kicks, bass, comb.follow); applyComb(px, w, h, comb, d.strength, d.seed, t * 0.5);
+    (window as any).__combNow = d;
+  } : undefined;
+  drawMotion(c, W, H, f.bots, img, iw, ih, st.src, post);
   (window as any).__motionNow = { set: f.set, n: f.bots.length, x: f.bots[0]?.[0], y: f.bots[0]?.[1] };
   return true;
 }
