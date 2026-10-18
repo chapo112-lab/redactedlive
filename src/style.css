@@ -160,3 +160,6 @@ button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 .ng-add-row{display:flex;gap:8px;align-items:center;padding:8px 10px}.ng-add-row select,.ng-row select{background:#232b3d;color:#fff;border:1px solid #2c3550;border-radius:6px;padding:4px}
 #ng-list{padding:0 10px 10px}.ng-row{display:flex;gap:6px;align-items:center;padding:4px 0;border-top:1px solid #1b2030}.ng-row input[type=range]{width:80px}
 #clip-panel[hidden],#nudge-pop[hidden],#kp-float[hidden]{display:none!important}
+
+#phone #heart-ov{position:absolute;inset:0;pointer-events:none}
+#moment-len{width:auto}

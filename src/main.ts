@@ -11,6 +11,7 @@ import { Bloom, loadPacks, type Tone } from "./bloom";
 import { FrameTimer } from "./perf";
 import type { AudioFrame } from "./audio";
 import { exportMp4, canExport, preloadBrand, previewEnding } from "./export";
+import { drawHearts, playPoofs, mixPoofs, preloadHearts, HEART_LEN } from "./hearts";
 import { Timeline, timecode } from "./timeline";
 import { buildTemplate, templateFileName, parseTemplate, songWarnings, templateToTake, cardKey, card916, TEMPLATE_EXT, type LiveTemplate } from "./template";
 import { saveCard, loadCard } from "./cardstore";
@@ -464,6 +465,7 @@ function renderFrame(nowMs: number) {
   const songT = offline ? offline.t : audio.el && analysis && !liveFeel ? audio.el.currentTime : -1;
   reseed(songT >= 0 ? Math.round(songT * 60) : stats.frames);
   studioFrame();
+  if (!offline) liveHeartsFrame(songT);
   fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = `${stats.fps} fps · ${perf.p95().toFixed(1)} ms`; stats.frameP95 = +perf.p95().toFixed(2); stats.frameAvg = +perf.avg().toFixed(2); }
   stats.frames++;
   const a = offline ? offline.a : { ...latest, beat: pendingBeat, hiHit: pendingHi }; if (!offline) { pendingBeat = false; pendingHi = false; }
@@ -658,6 +660,7 @@ function triggerSlot(n: number) {
   kpState();
 }
 const kpCmd: Record<string, () => void> = {
+  heart: () => triggerHeart(), moment: () => void saveMoment(),
   burst: () => actions.burst!(), nextLook: () => setPreset(presetIdx + 1), prevLook: () => setPreset(presetIdx - 1),
   nextPic: () => actions.next!(), prevPic: () => actions.prev!(), rec: () => toggleRec(), play: () => togglePlay(),
   stop: () => { const el = audio.el; if (el) { el.pause(); seekTo(0); syncTransport(); } }, full: () => actions.full!(),
@@ -665,7 +668,7 @@ const kpCmd: Record<string, () => void> = {
 };
 function keypadKey(code: string): boolean {
   const m = code.match(/^(?:Numpad|Digit)([1-9])$/); if (m) { triggerSlot(+m[1]!); return true; }
-  const map: Record<string, string> = { Numpad0: "burst", Digit0: "burst", NumpadAdd: "nextLook", NumpadSubtract: "prevLook", NumpadMultiply: "nextPic", NumpadDivide: "quantize", NumpadDecimal: "rec", NumpadEnter: "play" };
+  const map: Record<string, string> = { KeyH: "heart", KeyN: "moment", Numpad0: "burst", Digit0: "burst", NumpadAdd: "nextLook", NumpadSubtract: "prevLook", NumpadMultiply: "nextPic", NumpadDivide: "quantize", NumpadDecimal: "rec", NumpadEnter: "play" };
   const c = map[code]; if (!c) return false; kpCmd[c]!(); kpState(); return true;
 }
 const kpChan = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("redactedlive-keypad") : null;
@@ -697,6 +700,56 @@ function toggleFloatingKeypad(force?: boolean) {
   bar.onpointermove = (e) => { if (!bar.hasPointerCapture(e.pointerId)) return; p!.style.left = Math.max(0, ox + e.clientX - sx) + "px"; p!.style.top = Math.max(0, oy + e.clientY - sy) + "px"; p!.style.right = "auto"; p!.style.bottom = "auto"; };
 }
 $("kp-pop").onclick = openKeypadWindow;
+// ---- v0.14: REDACTED heart burst (live overlay + poofs) and Save that moment ----
+const heartOv = $<HTMLCanvasElement>("heart-ov"), heartCx = heartOv.getContext("2d")!;
+let liveHearts: number[] = [], heartDrawn = false, heartPrevT = -1;
+preloadHearts();
+const heartClock = () => (audio.el && analysis && !liveFeel ? audio.el.currentTime : performance.now() / 1000);
+function triggerHeart() {
+  rec("heart", 1); liveHearts.push(heartClock()); playPoofs(audio.ctx, audio.out); kpState();
+  (window as any).__heartCount = ((window as any).__heartCount ?? 0) + 1;
+}
+function liveHeartsFrame(songT: number) {
+  const t = heartClock();
+  // Take playback: heart events in the take fire too (with their poofs) when the playhead crosses them.
+  if (take && !recording && songT >= 0 && audio.el && !audio.el.paused) {
+    for (const e of take.events) if (e.type === "heart" && e.t > heartPrevT && e.t <= songT && songT - e.t < 0.25) { if (!liveHearts.includes(e.t)) { liveHearts.push(e.t); playPoofs(audio.ctx, audio.out); } }
+  }
+  heartPrevT = songT;
+  liveHearts = liveHearts.filter((s) => t - s < HEART_LEN && t - s > -1);
+  if (!liveHearts.length) { if (heartDrawn) { heartCx.clearRect(0, 0, heartOv.width, heartOv.height); heartDrawn = false; } return; }
+  if (heartOv.width !== canvas.width || heartOv.height !== canvas.height) { heartOv.width = canvas.width; heartOv.height = canvas.height; }
+  heartCx.clearRect(0, 0, heartOv.width, heartOv.height);
+  heartDrawn = drawHearts(heartCx, heartOv.width, heartOv.height, t, liveHearts);
+}
+// Save that moment: a rolling log of every move + a look snapshot each second; no video is buffered.
+const momentLog: Ev[] = []; const momentSnaps: { t: number; st: LookState }[] = [];
+setInterval(() => { if (!audio.el || !analysis || audio.el.paused) return; momentSnaps.push({ t: songNow(), st: lookNow() }); if (momentSnaps.length > 120) momentSnaps.shift(); }, 1000);
+const momentLenSel = $<HTMLSelectElement>("moment-len");
+momentLenSel.value = localStorage.getItem("redactedlive.momentLen") ?? "15";
+momentLenSel.onchange = () => localStorage.setItem("redactedlive.momentLen", momentLenSel.value);
+/** The last N seconds as a temporary take: start look from the snapshot at t0, then every logged move (and playing-take moves) up to now. */
+function momentTake(n: number): { tk: Take; a: number; b: number } | null {
+  if (!analysis || !audio.el) return null;
+  const b = songNow(), a = Math.max(0, b - n);
+  const snap = [...momentSnaps].reverse().find((s) => s.t <= a + 0.5 && s.t <= b) ?? null;
+  const start: LookState = snap ? snap.st : take ? stateAt(take, a) : lookNow();
+  const evs: Ev[] = momentLog.filter((e) => e.t >= (snap ? snap.t : a) && e.t <= b).map((e) => ({ ...e, id: newId() }));
+  if (take && !recording) for (const e of take.events) if (e.t >= a && e.t <= b && !evs.some((x) => x.type === e.type && Math.abs(x.t - e.t) < 0.02)) evs.push({ ...e, id: newId() });
+  sortEvents(evs);
+  return { tk: { version: 1, name: "Moment", song: songKey, seed: take?.seed ?? getSeed(), start, events: evs, nudges: take?.nudges }, a, b };
+}
+async function saveMoment(n = +momentLenSel.value || 15) {
+  if (exporting) return;
+  const m = momentTake(n); if (!m) { status("Load a song and play to save a moment."); return; }
+  if (m.b - m.a < 0.5) { status("Play a little first — nothing to save yet."); return; }
+  const keep = take; take = m.tk; toast(`Saving the last ${Math.round(m.b - m.a)} s…`, true);
+  try { await runExport({ a: m.a, b: m.b, label: "moment" } as any, [vertical], exportFps); } finally { take = keep; lastApplied = -1; tl.invalidate(); }
+  (window as any).__lastMoment = { a: m.a, b: m.b, events: m.tk.events.length };
+}
+$("heart-btn").onclick = () => triggerHeart();
+$("moment-btn").onclick = () => void saveMoment();
+(window as any).__moment = { save: saveMoment, take: momentTake, log: () => momentLog.length };
 // ---- Nudge regions UI: select (WORK strip / In-Out / playhead), pick an effect, done ----
 let nudgeSeq = Date.now() % 100000;
 function addNudge(fx: NudgeFx, amt: number) {
@@ -794,6 +847,7 @@ addEventListener("keydown", (e) => {
   else if (k === "z") actions.static!(); else if (k === "v") actions.cam!(); else if (k === "p") setPreset(presetIdx + 1);
   else if (k === "k" || (k === "enter" && tg.tagName !== "BUTTON")) togglePlay(); else if (k === "x") toggleFreeze(); else if (k === "l") songInput.click();
   else if (k === "m") startMic();
+  else if (k === "h") triggerHeart(); else if (k === "n") void saveMoment();
   else if (/^[1-9]$/.test(k)) { const p = pics[+k - 1]; if (p) holdClick(p, false); }
   else if (k === "arrowup" || k === "arrowdown") { mh.value = String(+mh.value + (k === "arrowup" ? 5 : -5)); mh.oninput!(new Event("input")); }
 });
@@ -884,6 +938,7 @@ let lastMayhemRec = 0;
 rec = (type, v) => {
   if (applying || !songMode()) return;
   const t = Math.round(songNow() * exportFps) / exportFps;
+  momentLog.push({ id: newId(), t: songNow(), type, v }); if (momentLog.length > 4000) momentLog.splice(0, 1000);
   if (type === "hold" && v.length) anchor = { t: songNow(), pic: v[0] };
   if (recording) {
     if (type === "mayhem") { const last = recording.buf[recording.buf.length - 1]; if (last?.type === "mayhem" && performance.now() - lastMayhemRec < 120) { last.v = v; return; } lastMayhemRec = performance.now(); }
@@ -912,7 +967,7 @@ function redo() { if (!take || !redoStack.length) return; undoStack.push(snapTak
 function showUndo() { $<HTMLButtonElement>("undo").disabled = !undoStack.length; $<HTMLButtonElement>("redo").disabled = !redoStack.length; }
 $("undo").onclick = undo; $("redo").onclick = redo;
 // ---- Selection + event editing ----
-const EV_LABEL: Record<string, string> = { preset: "Look", pic: "Picture", hold: "Hold", burst: "Burst", freeze: "Freeze", static: "Static", mayhem: "Mayhem", cycle: "Beat cycle", bloom: "Bloom", hits: "Hits on" };
+const EV_LABEL: Record<string, string> = { preset: "Look", pic: "Picture", hold: "Hold", burst: "Burst", freeze: "Freeze", static: "Static", mayhem: "Mayhem", cycle: "Beat cycle", bloom: "Bloom", hits: "Hits on", heart: "♥ Heart burst" };
 function evText(e: Ev) {
   const v = e.type === "preset" ? PRESETS.find((p) => p.id === e.v)?.name ?? e.v : e.type === "freeze" || e.type === "static" || e.type === "cycle" || e.type === "bloom" ? (e.v ? "on" : "off") : e.type === "mayhem" ? Math.round(e.v * 100) : e.type === "burst" ? "" : e.type === "hold" ? (e.v as number[]).map((i) => i + 1).join("+") || "release" : e.type === "pic" ? "#" + (e.v + 1) : e.v;
   return `${EV_LABEL[e.type]} ${v}`.trim();
@@ -1064,7 +1119,7 @@ $("zoom-fit").onclick = () => tl.fit();
 (window as any).__studio = () => ({ lyricShown: lyricShown?.words ?? null, take, takes: takes.length, recording: !!recording, work: tl.work, marks: tl.marks, anchor, seed: getSeed(), fps: exportFps });
 
 // =====================================================================
-// Export: offline, frame-exact MP4 (16:9 / 9:16), watermark, CHAPO ending
+// Export: offline, frame-exact MP4 (16:9 / 9:16), watermark, REDACTED heart burst ending
 // =====================================================================
 let wmOn = localStorage.getItem("redactedlive.watermark") !== "0";
 let endOn = localStorage.getItem("redactedlive.ending") === "1";
@@ -1136,8 +1191,9 @@ async function runExport(range: Range, aspects: boolean[], fps: number) {
       setVertical(v); resetEngine();
       const warm = Math.max(0, range.a - 2); offPrev = warm - 1 / fps; burstT = offPrev;
       for (let t = warm; t < range.a - 1e-6; t += 1 / fps) renderOffline(t, 1 / fps); // settle feedback looks
-      const res = await exportMp4({ W, H, fps, start: range.a, end: range.b, song: analysis.buffer, watermark: wmOn, ending: endOn,
-        render: renderOffline, glCanvas: canvas, cancelled: () => exportCancel,
+      const hs = take ? take.events.filter((e) => e.type === "heart" && e.t > range.a - HEART_LEN && e.t < range.b).map((e) => e.t) : [];
+      const res = await exportMp4({ W, H, fps, start: range.a, end: range.b, song: hs.length ? mixPoofs(analysis.buffer, hs) : analysis.buffer, watermark: wmOn, ending: endOn,
+        render: renderOffline, glCanvas: canvas, cancelled: () => exportCancel, overlay: hs.length ? (c, w, h, t) => { drawHearts(c, w, h, t, hs); } : undefined,
         onProgress: (p, l) => { bar.style.width = (p * 100).toFixed(1) + "%"; lab.textContent = `${v ? "9:16" : "16:9"} · ${l}`; } });
       if (!res) { lab.textContent = "Cancelled"; break; }
       const name = `${base}_${timecode(range.a, fps).replace(/:/g, "-")}_${v ? "9x16" : "16x9"}${endOn ? "_end" : ""}.mp4`;

@@ -2,7 +2,7 @@
  * A take is a log of performance events on the song clock (not video), so it can be
  * scrubbed instantly, re-rendered exactly, and edited after the fact.
  */
-export type EvType = "preset" | "pic" | "hold" | "burst" | "freeze" | "static" | "mayhem" | "cycle" | "bloom" | "hits";
+export type EvType = "preset" | "pic" | "hold" | "burst" | "freeze" | "static" | "mayhem" | "cycle" | "bloom" | "hits" | "heart";
 export interface Ev { id: number; t: number; type: EvType; v: any }
 export interface LookState { preset: string; pic: number; held: number[]; freeze: boolean; static: boolean; mayhem: number; cycle: boolean; bloom: boolean; hits: string }
 /** A lyric card from a template: shown full-frame over the look from start to end. */
