@@ -3,7 +3,8 @@ import { unzipSync } from "fflate";
 import { AudioEngine } from "./audio";
 import { fitCard } from "./fitcard";
 import { wordShapes } from "./wordshapes";
-import { analyzeSong, HitCursor, BANDS, featAt, type Band, type HitMap, type Analysis } from "./hits";
+import { analyzeSong, HitCursor, BANDS, featAt, gridBeat, type Band, type HitMap, type Analysis } from "./hits";
+import { loadMotion, motionFrame, drawMotion, motionSets, MOTION_OFF, GROUPS, type MotionState } from "./motion";
 import { reseed, rand } from "./rng";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
 import { PRESETS, ICONS, STARRED, type FrameIn } from "./presets";
@@ -131,6 +132,7 @@ fw.resize(W, H);
 type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string; name?: string;
   kind?: "image" | "gif" | "video" | "audio"; dur?: number; vid?: HTMLVideoElement; key?: string; size?: number };
 const pics: Pic[] = [];
+let mo: MotionState = { ...MOTION_OFF }, pendingMotion: Partial<MotionState> | null = null, groupIdx = -1, motionDrawn = false;
 let cur: Pic | null = null;
 let held: Pic[] = [];
 async function makePic(src: Blob | HTMLCanvasElement, url: string): Promise<Pic> {
@@ -465,7 +467,7 @@ function renderFrame(nowMs: number) {
   const songT = offline ? offline.t : audio.el && analysis && !liveFeel ? audio.el.currentTime : -1;
   reseed(songT >= 0 ? Math.round(songT * 60) : stats.frames);
   studioFrame();
-  if (!offline) liveHeartsFrame(songT);
+  if (!offline) { liveMotionFrame(songT); liveHeartsFrame(songT); }
   fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = `${stats.fps} fps · ${perf.p95().toFixed(1)} ms`; stats.frameP95 = +perf.p95().toFixed(2); stats.frameAvg = +perf.avg().toFixed(2); }
   stats.frames++;
   const a = offline ? offline.a : { ...latest, beat: pendingBeat, hiHit: pendingHi }; if (!offline) { pendingBeat = false; pendingHi = false; }
@@ -654,6 +656,7 @@ let quantize = localStorage.getItem("redactedlive.quantize") !== "0";
 /** Keypad slots 1–9: the first nine looks that aren't hidden, in board order. */
 function slotLooks(): number[] { return PRESETS.map((p, i) => ({ p, i })).filter(({ p }) => votes[p.id] !== "hide").slice(0, 9).map(({ i }) => i); }
 function triggerSlot(n: number) {
+  if (mo.on) { placeSpots([n]); return; }
   const i = slotLooks()[n - 1]; if (i === undefined) return;
   if (quantize && audio.el && !audio.el.paused) { pendingLook = i; toast(`Look ${n}: ${PRESETS[i]!.name} — on the next beat`, true); }
   else setPreset(i);
@@ -661,6 +664,7 @@ function triggerSlot(n: number) {
 }
 const kpCmd: Record<string, () => void> = {
   heart: () => triggerHeart(), moment: () => void saveMoment(),
+  motion: () => setMotion({ on: !mo.on }), group: () => nextGroup(), path: () => resumePath(), free: () => setMotion({ free: !mo.free, spots: null }),
   burst: () => actions.burst!(), nextLook: () => setPreset(presetIdx + 1), prevLook: () => setPreset(presetIdx - 1),
   nextPic: () => actions.next!(), prevPic: () => actions.prev!(), rec: () => toggleRec(), play: () => togglePlay(),
   stop: () => { const el = audio.el; if (el) { el.pause(); seekTo(0); syncTransport(); } }, full: () => actions.full!(),
@@ -668,7 +672,7 @@ const kpCmd: Record<string, () => void> = {
 };
 function keypadKey(code: string): boolean {
   const m = code.match(/^(?:Numpad|Digit)([1-9])$/); if (m) { triggerSlot(+m[1]!); return true; }
-  const map: Record<string, string> = { KeyH: "heart", KeyN: "moment", Numpad0: "burst", Digit0: "burst", NumpadAdd: "nextLook", NumpadSubtract: "prevLook", NumpadMultiply: "nextPic", NumpadDivide: "quantize", NumpadDecimal: "rec", NumpadEnter: "play" };
+  const map: Record<string, string> = { KeyU: "motion", KeyG: "group", KeyJ: "path", KeyT: "free", KeyH: "heart", KeyN: "moment", Numpad0: "burst", Digit0: "burst", NumpadAdd: "nextLook", NumpadSubtract: "prevLook", NumpadMultiply: "nextPic", NumpadDivide: "quantize", NumpadDecimal: "rec", NumpadEnter: "play" };
   const c = map[code]; if (!c) return false; kpCmd[c]!(); kpState(); return true;
 }
 const kpChan = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("redactedlive-keypad") : null;
@@ -748,6 +752,68 @@ async function saveMoment(n = +momentLenSel.value || 15) {
   (window as any).__lastMoment = { a: m.a, b: m.b, events: m.tk.events.length };
 }
 $("heart-btn").onclick = () => triggerHeart();
+// ---- v0.15: Motion Path mode ----
+
+const motionOv = $<HTMLCanvasElement>("motion-ov"), motionCx = motionOv.getContext("2d")!;
+void loadMotion().then(fillMotionSets);
+const imgCache = new Map<string, HTMLImageElement>();
+function picSource(p: Pic | null): [CanvasImageSource | null, number, number] {
+  if (!p) return [null, 0, 0];
+  if (p.vid) return [p.vid, p.vid.videoWidth, p.vid.videoHeight];
+  let i = imgCache.get(p.url); if (!i) { i = new Image(); i.src = p.url; imgCache.set(p.url, i); if (imgCache.size > 300) imgCache.delete(imgCache.keys().next().value!); }
+  return i.complete && i.naturalWidth ? [i, i.naturalWidth, i.naturalHeight] : [null, 0, 0];
+}
+/** Motion state at song time t: the take's last motion event when a take is playing back, else the live state. */
+function motionAt(t: number): MotionState {
+  if (take && !recording) { let v: MotionState | null = null; for (const e of take.events) { if (e.t > t + 1e-9) break; if (e.type === "motion") v = e.v; } if (v) return v; }
+  return mo;
+}
+const motionUsed = () => mo.on || !!take?.events.some((e) => e.type === "motion" && e.v.on);
+function drawMotionAt(c: CanvasRenderingContext2D, W: number, H: number, t: number): boolean {
+  const st = motionAt(t); if (!st.on || !analysis) return false;
+  const g = analysis.grid, f = motionFrame(st, gridBeat(g, t), g.perBar, take?.seed ?? getSeed());
+  const [img, iw, ih] = picSource(cur); drawMotion(c, W, H, f.bots, img, iw, ih, st.src);
+  (window as any).__motionNow = { set: f.set, n: f.bots.length, x: f.bots[0]?.[0], y: f.bots[0]?.[1] };
+  return true;
+}
+let lastGridBeat = -1e9;
+function liveMotionFrame(songT: number) {
+  const t = songT >= 0 ? songT : 0;
+  // Manual spots / call-ups land on the next grid beat (same clock the path steps on).
+  if (analysis) { const gb = Math.floor(gridBeat(analysis.grid, t) * (mo.rate || 1)); if (pendingMotion && gb !== lastGridBeat && lastGridBeat > -1e9) { const pm = pendingMotion; pendingMotion = null; setMotion(pm); } lastGridBeat = gb; }
+  if (!(motionAt(t).on && analysis)) { if (motionDrawn) { motionCx.clearRect(0, 0, motionOv.width, motionOv.height); motionDrawn = false; } motionOv.hidden = true; return; }
+  motionOv.hidden = false;
+  if (motionOv.width !== canvas.width || motionOv.height !== canvas.height) { motionOv.width = canvas.width; motionOv.height = canvas.height; }
+  motionDrawn = drawMotionAt(motionCx, motionOv.width, motionOv.height, t);
+}
+function setMotion(p: Partial<MotionState>) {
+  mo = { ...mo, ...p }; if (mo.on && !analysis) status("Motion Path needs a song (it steps on the beats).");
+  rec("motion", { ...mo }); showMotion(); kpState();
+}
+const playingNow = () => !!audio.el && !audio.el.paused;
+/** Manual placement on the next beat (instantly when paused). */
+function placeSpots(spots: number[]) { const p = { on: true, spots }; if (playingNow()) pendingMotion = p; else setMotion(p); }
+function nextGroup() { groupIdx = (groupIdx + 1) % GROUPS.length; placeSpots(GROUPS[groupIdx]!.spots); toast(`Call-up: ${GROUPS[groupIdx]!.name}`, true); }
+function resumePath() {
+  if (mo.spots) { const p = { spots: null }; if (playingNow()) pendingMotion = p; else setMotion(p); return; }
+  const l = motionSets(); if (l.length) setMotion({ free: false, set: l[(l.indexOf(mo.set) + 1) % l.length]! });
+}
+function fillMotionSets() { const s = $<HTMLSelectElement>("mo-set"); s.innerHTML = motionSets().map((n) => `<option>${n}</option>`).join(""); s.value = mo.set; }
+function showMotion() {
+  $("motion-btn").classList.toggle("on", mo.on);
+  $<HTMLInputElement>("mo-on").checked = mo.on; $<HTMLSelectElement>("mo-set").value = mo.set; $<HTMLSelectElement>("mo-rate").value = String(mo.rate);
+  $<HTMLInputElement>("mo-free").checked = mo.free; $<HTMLSelectElement>("mo-bars").value = String(mo.bars); $<HTMLSelectElement>("mo-src").value = mo.src;
+  $("mo-mode").textContent = mo.spots ? `Manual spots: ${mo.spots.join(" ")}` : mo.free ? `Free play (new set every ${mo.bars} bars)` : `Path: ${mo.set}`;
+}
+$("motion-btn").onclick = () => { const p = $("motion-pop"); p.hidden = !p.hidden; };
+$("mo-close").onclick = () => { $("motion-pop").hidden = true; };
+$<HTMLInputElement>("mo-on").onchange = (e) => setMotion({ on: (e.target as HTMLInputElement).checked });
+$<HTMLSelectElement>("mo-set").onchange = (e) => setMotion({ set: (e.target as HTMLSelectElement).value, free: false, spots: null });
+$<HTMLSelectElement>("mo-rate").onchange = (e) => setMotion({ rate: +(e.target as HTMLSelectElement).value as 1 | 2 });
+$<HTMLInputElement>("mo-free").onchange = (e) => setMotion({ free: (e.target as HTMLInputElement).checked, spots: null });
+$<HTMLSelectElement>("mo-bars").onchange = (e) => setMotion({ bars: +(e.target as HTMLSelectElement).value });
+$<HTMLSelectElement>("mo-src").onchange = (e) => setMotion({ src: (e.target as HTMLSelectElement).value as "bot" | "pics" });
+(window as any).__motion = { set: setMotion, get: () => ({ ...mo }), place: placeSpots, group: nextGroup, path: resumePath, pending: () => pendingMotion };
 $("moment-btn").onclick = () => void saveMoment();
 (window as any).__moment = { save: saveMoment, take: momentTake, log: () => momentLog.length };
 // ---- Nudge regions UI: select (WORK strip / In-Out / playhead), pick an effect, done ----
@@ -967,7 +1033,7 @@ function redo() { if (!take || !redoStack.length) return; undoStack.push(snapTak
 function showUndo() { $<HTMLButtonElement>("undo").disabled = !undoStack.length; $<HTMLButtonElement>("redo").disabled = !redoStack.length; }
 $("undo").onclick = undo; $("redo").onclick = redo;
 // ---- Selection + event editing ----
-const EV_LABEL: Record<string, string> = { preset: "Look", pic: "Picture", hold: "Hold", burst: "Burst", freeze: "Freeze", static: "Static", mayhem: "Mayhem", cycle: "Beat cycle", bloom: "Bloom", hits: "Hits on", heart: "♥ Heart burst" };
+const EV_LABEL: Record<string, string> = { preset: "Look", pic: "Picture", hold: "Hold", burst: "Burst", freeze: "Freeze", static: "Static", mayhem: "Mayhem", cycle: "Beat cycle", bloom: "Bloom", hits: "Hits on", heart: "♥ Heart burst", motion: "〽 Motion" };
 function evText(e: Ev) {
   const v = e.type === "preset" ? PRESETS.find((p) => p.id === e.v)?.name ?? e.v : e.type === "freeze" || e.type === "static" || e.type === "cycle" || e.type === "bloom" ? (e.v ? "on" : "off") : e.type === "mayhem" ? Math.round(e.v * 100) : e.type === "burst" ? "" : e.type === "hold" ? (e.v as number[]).map((i) => i + 1).join("+") || "release" : e.type === "pic" ? "#" + (e.v + 1) : e.v;
   return `${EV_LABEL[e.type]} ${v}`.trim();
@@ -1193,7 +1259,7 @@ async function runExport(range: Range, aspects: boolean[], fps: number) {
       for (let t = warm; t < range.a - 1e-6; t += 1 / fps) renderOffline(t, 1 / fps); // settle feedback looks
       const hs = take ? take.events.filter((e) => e.type === "heart" && e.t > range.a - HEART_LEN && e.t < range.b).map((e) => e.t) : [];
       const res = await exportMp4({ W, H, fps, start: range.a, end: range.b, song: hs.length ? mixPoofs(analysis.buffer, hs) : analysis.buffer, watermark: wmOn, ending: endOn,
-        render: renderOffline, glCanvas: canvas, cancelled: () => exportCancel, overlay: hs.length ? (c, w, h, t) => { drawHearts(c, w, h, t, hs); } : undefined,
+        render: renderOffline, glCanvas: canvas, cancelled: () => exportCancel, overlay: hs.length || motionUsed() ? (c, w, h, t) => { drawMotionAt(c, w, h, t); if (hs.length) drawHearts(c, w, h, t, hs); } : undefined,
         onProgress: (p, l) => { bar.style.width = (p * 100).toFixed(1) + "%"; lab.textContent = `${v ? "9:16" : "16:9"} · ${l}`; } });
       if (!res) { lab.textContent = "Cancelled"; break; }
       const name = `${base}_${timecode(range.a, fps).replace(/:/g, "-")}_${v ? "9x16" : "16x9"}${endOn ? "_end" : ""}.mp4`;
