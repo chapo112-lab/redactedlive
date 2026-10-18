@@ -10,6 +10,7 @@ import { ghostPeel } from "./ghost-peel";
 import { holoDrift, staticPhantom, neonEcho, hardContrastGhost } from "./ghost-looks";
 import { colorPeel } from "./color-peel";
 import { electricEdge } from "./electric-edge";
+import { staticCombLook } from "./static-comb-look";
 import { softFlash } from "./soft-flash";
 import { makeCombo } from "./combos";
 import { SINGLES, NESTED } from "./singles";
@@ -17,7 +18,7 @@ import { microChroma, scanBreathe, grainShimmer, edgePeelDrift, vocalSwell } fro
 import { prismRadialStatic, radialShakeWild, staticMeltdown } from "./breakout-looks";
 
 export const PRESETS: Preset[] = [
-  ghostPeel, prismRadialStatic, electricEdge, holoDrift, staticPhantom, neonEcho,
+  ghostPeel, prismRadialStatic, electricEdge, holoDrift, staticPhantom, staticCombLook, neonEcho,
   hardContrastGhost, colorPeel, radialShakeWild, staticMeltdown, softFlash,
   makeCombo("combo-phantom-edge", "Static Phantom + Electric Edge", "Bounces between Static Phantom and Electric Edge on the beat, with both blended underneath.", staticPhantom, electricEdge),
   makeCombo("combo-holo-ghost", "Holo Drift + Ghost Peel", "Bounces between Holo Drift and Ghost Peel on the beat, with both blended underneath.", holoDrift, ghostPeel),
@@ -34,6 +35,7 @@ export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
   "prism-radial-static": { emoji: "🌈", a: "#ff3d9a", b: "#00d5ee" },
   "electric-edge": { emoji: "〰️", a: "#0a1a3a", b: "#7fd7ff" },
   "holo-drift": { emoji: "🫧", a: "#8a5cff", b: "#5cffd6" },
+  "static-comb": { emoji: "⩚", a: "#120a2a", b: "#c9a8ff" },
   "static-phantom": { emoji: "📺", a: "#ff8a00", b: "#3a1a00" },
   "neon-echo": { emoji: "💚", a: "#c6ff3a", b: "#ff3d8a" },
   "hard-contrast-ghost": { emoji: "◐", a: "#ffffff", b: "#111111" },

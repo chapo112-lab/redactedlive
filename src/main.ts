@@ -4,6 +4,7 @@ import { AudioEngine } from "./audio";
 import { fitCard } from "./fitcard";
 import { wordShapes } from "./wordshapes";
 import { analyzeSong, HitCursor, BANDS, featAt, gridBeat, type Band, type HitMap, type Analysis } from "./hits";
+import { combLook, setCombLook } from "./presets/static-comb-look";
 import { applyComb, combDrive, COMB_OFF, type CombState } from "./comb";
 import { loadMotion, motionFrame, drawMotion, motionSets, MOTION_OFF, GROUPS, type MotionState } from "./motion";
 import { reseed, rand } from "./rng";
@@ -667,7 +668,16 @@ function setPreset(i: number) {
   $("brand-preset").textContent = PRESETS[presetIdx]!.name;
   const u = new URL(location.href); u.searchParams.set("preset", PRESETS[presetIdx]!.id); history.replaceState(null, "", u);
   renderBoard();
+  $("cl-tune").hidden = PRESETS[presetIdx]!.id !== "static-comb";
 }
+function syncCombLookUi() { $<HTMLInputElement>("cl-str").value = String(combLook.strength); $<HTMLInputElement>("cl-tooth").value = String(combLook.tooth); $<HTMLSelectElement>("cl-dir").value = combLook.dir; $<HTMLSelectElement>("cl-mask").value = combLook.mask; $<HTMLSelectElement>("cl-follow").value = combLook.follow; }
+syncCombLookUi();
+$("cl-str").oninput = (e) => setCombLook({ strength: +(e.target as HTMLInputElement).value });
+$("cl-tooth").oninput = (e) => setCombLook({ tooth: +(e.target as HTMLInputElement).value });
+$("cl-dir").onchange = (e) => setCombLook({ dir: (e.target as HTMLSelectElement).value as any });
+$("cl-mask").onchange = (e) => setCombLook({ mask: (e.target as HTMLSelectElement).value as any });
+$("cl-follow").onchange = (e) => setCombLook({ follow: (e.target as HTMLSelectElement).value as any });
+(window as any).__combLook = { set: (p: any) => { setCombLook(p); syncCombLookUi(); }, get: () => ({ ...combLook }) };
 setPreset(presetIdx);
 (window as any).__setPreset = (id: string) => setPreset(PRESETS.findIndex((p) => p.id === id));
 (window as any).__presetIds = PRESETS.map((p) => p.id);
@@ -806,11 +816,15 @@ function motionAt(t: number): MotionState {
 }
 // ---- Static Comb (v0.17): jagged per-line displacement on the shape layer only ----
 let comb: CombState = { ...COMB_OFF, ...JSON.parse(localStorage.getItem("redactedlive.comb") || "{}"), on: false };
-let beatCache: number[] = [];
+let beatCache: number[] = []; let combTurnedMotionOn = false;
 function beatTimes() { if (!analysis) return []; const g = analysis.grid; if (!beatCache.length || beatCache[0] !== g.offset) { beatCache = []; for (let t = g.offset; t < analysis.duration; t += g.period) beatCache.push(t); } return beatCache; }
 function setComb(p: Partial<CombState>) {
+  const was = comb.on;
   comb = { ...comb, ...p }; localStorage.setItem("redactedlive.comb", JSON.stringify(comb));
-  if (comb.on && !mo.on) setMotion({ on: true });
+  // v0.17.1: Comb needs Motion Path shapes. Motion Path covers the full-screen picture cut, so if the comb switched
+  // it on, switching the comb off switches it back off (no more "stuck" Motion Path hiding the beat cuts).
+  if (comb.on && !was && !mo.on) { combTurnedMotionOn = true; setMotion({ on: true }); toast("〽 Motion Path is on for Static Comb: pictures now show inside the shapes. Untick Static Comb (or press U) to get the full-screen beat cuts back.", true); }
+  if (!comb.on && was && combTurnedMotionOn) { combTurnedMotionOn = false; if (mo.on) setMotion({ on: false }); }
   $<HTMLInputElement>("cb-on").checked = comb.on; $<HTMLSelectElement>("cb-dir").value = comb.dir; $<HTMLSelectElement>("cb-mask").value = comb.mask;
   $<HTMLInputElement>("cb-band").value = String(comb.band); $<HTMLSelectElement>("cb-follow").value = comb.follow; $<HTMLInputElement>("cb-amt").value = String(comb.amount);
   ($("cb-band-row") as HTMLElement).style.opacity = comb.mask === "outline" || comb.mask === "peel-line" ? "1" : "0.4";

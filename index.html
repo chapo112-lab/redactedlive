@@ -163,5 +163,13 @@
 <select id="cb-mask"><option value="outline">outline only</option><option value="shape">whole shape</option><option value="peel-line">peel line only</option><option value="peel">all peel layers</option></select></div>
 <div class="ng-row" id="cb-band-row">edge width <input type="range" id="cb-band" min="2" max="40" value="14"> · follows <select id="cb-follow"><option value="bass">bass</option><option value="beat">beat</option></select> · amount <input type="range" id="cb-amt" min="0.1" max="1" step="0.05" value="0.6"> <span class="dim">(comfort: changes &lt; 3×/s)</span></div>
 <div class="dim ng-row">While on: numpad <b>7 8 9 / 4 5 6 / 1 2 3</b> place the picture at that spot on the next beat · <b>G</b> call-up group (center → triangle → row → column → corners → X) · <b>J</b> back to the path (again = next path) · <b>T</b> free play · <b>U</b> on/off</div></div>
+<div id="cl-tune" class="ng-row" hidden style="position:fixed;right:12px;bottom:12px;z-index:30;background:#120a2aee;padding:8px 10px;border-radius:10px;gap:6px;flex-wrap:wrap;max-width:360px">
+<b>⩚ Static Comb look</b>
+<label>strength <input type="range" id="cl-str" min="0.1" max="1" step="0.05"></label>
+<label>tooth <input type="range" id="cl-tooth" min="2" max="24" step="1"></label>
+<select id="cl-dir"><option value="horizontal">↔ horizontal</option><option value="vertical">↕ vertical</option><option value="inward">→← inward</option><option value="outward">←→ outward</option><option value="radial">✺ radial</option><option value="spiral">🌀 spiral</option></select>
+<select id="cl-mask"><option value="outline">outline only</option><option value="shape">whole picture</option><option value="peel-line">peel line only</option><option value="peel">all peel layers</option></select>
+follows <select id="cl-follow"><option value="beat">beat</option><option value="bass">bass</option></select>
+<span class="dim small">(comfort: changes &lt; 3×/s)</span></div>
 </body>
 </html>
