@@ -38,8 +38,22 @@ export function motionFrame(st: MotionState, b: number, perBar: number, seed: nu
   return { set, bots: p[step % p.length]! };
 }
 /** Draw: dark field + the picture (contain-fit) or tinted bot at every bot position. */
-export function drawMotion(c: CanvasRenderingContext2D, W: number, H: number, bs: Bot[], pic: CanvasImageSource | null, picW: number, picH: number, src: "bot" | "pics") {
+/** post: optional shape-layer effect (v0.17 Static Comb). Shapes are then drawn on their own transparent
+ * layer, the effect runs on that layer only, and the layer is composited over the dark field. */
+export function drawMotion(c: CanvasRenderingContext2D, W: number, H: number, bs: Bot[], pic: CanvasImageSource | null, picW: number, picH: number, src: "bot" | "pics", post?: (px: Uint8ClampedArray, w: number, h: number) => void) {
   c.fillStyle = "#06050c"; c.fillRect(0, 0, W, H);
+  if (post) {
+    const lw = Math.max(1, Math.round(W / 2)), lh = Math.max(1, Math.round(H / 2));
+    if (!layer || layer.width !== lw || layer.height !== lh) { layer = document.createElement("canvas"); layer.width = lw; layer.height = lh; }
+    const lc = layer.getContext("2d", { willReadFrequently: true })!; lc.clearRect(0, 0, lw, lh);
+    drawShapes(lc, lw, lh, bs, pic, picW, picH, src);
+    const d = lc.getImageData(0, 0, lw, lh); post(d.data, lw, lh); lc.putImageData(d, 0, 0);
+    c.drawImage(layer, 0, 0, W, H); return;
+  }
+  drawShapes(c, W, H, bs, pic, picW, picH, src);
+}
+let layer: HTMLCanvasElement | null = null;
+function drawShapes(c: CanvasRenderingContext2D, W: number, H: number, bs: Bot[], pic: CanvasImageSource | null, picW: number, picH: number, src: "bot" | "pics") {
   const S = Math.min(W, H);
   for (const [x, y, s, col] of bs) {
     const box = S * 0.34 * s;
