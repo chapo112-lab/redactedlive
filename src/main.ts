@@ -137,7 +137,9 @@ fw.resize(W, H);
 type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string; name?: string;
   kind?: "image" | "gif" | "video" | "audio"; dur?: number; vid?: HTMLVideoElement; key?: string; size?: number;
   /** v0.16: decoded animated GIF (frames on the clip clock, trims like video). Absent = still (old behavior). */
-  gif?: { frames: ImageBitmap[]; starts: number[]; i: number; strip?: string } };
+  gif?: { frames: ImageBitmap[]; starts: number[]; i: number; strip?: string };
+  /** v0.17.2: a GIF that looked animated but could not be decoded (shown as a still, badge in the clip list). */
+  gifFail?: string };
 const pics: Pic[] = [];
 let mo: MotionState = { ...MOTION_OFF }, pendingMotion: Partial<MotionState> | null = null, groupIdx = -1, motionDrawn = false;
 let cur: Pic | null = null;
@@ -190,7 +192,7 @@ async function addFiles(files: FileList | File[]) {
     imgs = imgs.filter((f) => !cardLike.includes(f));
     const m = `Kept ${cardLike.length} lyric card pictures aside — they go onto the LYRICS lane when you load the template (🎁 Presets or 📥 Import Template).`; status(m); toast(m, true);
   }
-  for (const f of imgs) { try { const p = await makePic(f, URL.createObjectURL(f)); p.name = f.name; if (/\.gif$/i.test(f.name) || f.type === "image/gif") await animateGif(p, f); pics.push(p); } catch { /* unreadable image */ } }
+  for (const f of imgs) { try { const p = await makePic(f, URL.createObjectURL(f)); p.name = f.name; await animateGif(p, f); pics.push(p); } catch { const m = `⚠ Couldn't read ${f.name}. If it's in Google Drive, right-click it › Make available offline, then add it again.`; status(m); toast(m); } }
   if (!cur && pics.length) cur = pics[0]!;
   if (songs[0]) await startFile(songs[0]);
   refreshSprites();
@@ -198,15 +200,58 @@ async function addFiles(files: FileList | File[]) {
 }
 /** v0.16: turn a GIF picture into an animated clip. Any failure (or a 1-frame GIF) keeps today's still. */
 async function animateGif(p: Pic, f: File) {
-  try {
-    const bytes = new Uint8Array(await f.arrayBuffer()); if (!isGif(bytes)) return;
-    const head = decodeGif(bytes, 1), cap = Math.max(2, Math.min(400, Math.floor(60e6 / Math.max(1, head.w * head.h))));
-    const g = decodeGif(bytes, cap); if (g.frames.length < 2 || !(g.dur > 0)) return;
-    const k = Math.min(1, 1024 / Math.max(g.w, g.h)), rw = Math.max(1, Math.round(g.w * k)), rh = Math.max(1, Math.round(g.h * k));
-    const frames: ImageBitmap[] = []; const starts: number[] = []; let t = 0;
-    for (const fr of g.frames) { frames.push(await createImageBitmap(new ImageData(fr.rgba, g.w, g.h), { resizeWidth: rw, resizeHeight: rh })); starts.push(t); t += fr.delay; }
-    p.gif = { frames, starts, i: -1 }; p.kind = "gif"; p.dur = g.dur; p.key = clipKey(f); p.size = f.size; p.w = rw; p.h = rh;
-  } catch { delete p.gif; /* keep the still */ }
+  // v0.17.2: detect by the file's BYTES, not its name or MIME (Drive/Giphy "GIFs" are often animated WebP/PNG,
+  // uppercase .GIF, or have no MIME). JS GIF decoder first, then the browser's ImageDecoder for anything else.
+  let bytes: Uint8Array;
+  try { bytes = new Uint8Array(await f.arrayBuffer()); } catch { return; }
+  const kind = sniffImage(bytes), named = /\.gif$/i.test(f.name) || f.type === "image/gif";
+  if (kind === "jpeg" || (kind === "png" && !hasAcTL(bytes)) || kind === "other") { if (named) markGifFail(p, f, "not really a GIF file"); return; }
+  let reason = "";
+  if (kind === "gif") {
+    try {
+      const head = decodeGif(bytes, 1), cap = gifFrameCap(head.w, head.h);
+      const g = decodeGif(bytes, cap);
+      if (g.frames.length < 2) return; // single-frame GIF: a real still
+      const frames: ImageBitmap[] = []; const starts: number[] = []; let t = 0;
+      const k = Math.min(1, 1024 / Math.max(g.w, g.h)), rw = Math.max(1, Math.round(g.w * k)), rh = Math.max(1, Math.round(g.h * k));
+      for (const fr of g.frames) { frames.push(await createImageBitmap(new ImageData(fr.rgba, g.w, g.h), { resizeWidth: rw, resizeHeight: rh })); starts.push(t); t += fr.delay; }
+      return setGif(p, f, frames, starts, t);
+    } catch (e) { reason = (e as Error)?.message || "decode error"; }
+  }
+  const ID = (window as any).ImageDecoder;
+  if (ID && !(window as any).__noImageDecoder) {
+    try {
+      const type = kind === "gif" ? "image/gif" : kind === "webp" ? "image/webp" : kind === "png" ? "image/png" : f.type || "image/gif";
+      const dec = new ID({ data: bytes, type }); await dec.tracks.ready; const tr = dec.tracks.selectedTrack;
+      const n = tr?.frameCount ?? 1; if (n < 2) { dec.close(); if (reason) markGifFail(p, f, reason); return; }
+      const frames: ImageBitmap[] = []; const starts: number[] = []; let t = 0, cap = 400;
+      for (let i = 0; i < Math.min(n, cap); i++) {
+        const { image } = await dec.decode({ frameIndex: i });
+        if (i === 0) cap = gifFrameCap(image.displayWidth, image.displayHeight);
+        const k = Math.min(1, 1024 / Math.max(image.displayWidth, image.displayHeight));
+        frames.push(await createImageBitmap(image, { resizeWidth: Math.max(1, Math.round(image.displayWidth * k)), resizeHeight: Math.max(1, Math.round(image.displayHeight * k)) }));
+        const d = image.duration ? image.duration / 1e6 : 0.1; starts.push(t); t += d < 0.02 ? 0.1 : d; image.close();
+      }
+      dec.close(); return setGif(p, f, frames, starts, t);
+    } catch (e) { reason ||= (e as Error)?.message || "decode error"; }
+  }
+  if (kind === "gif" || named) markGifFail(p, f, reason || "this browser can't animate it");
+}
+const gifFrameCap = (w: number, h: number) => Math.max(2, Math.min(400, Math.floor(60e6 / Math.max(1, w * h))));
+function sniffImage(b: Uint8Array): "gif" | "webp" | "png" | "jpeg" | "other" {
+  if (isGif(b)) return "gif";
+  if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "webp";
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "png";
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8) return "jpeg";
+  return "other";
+}
+function hasAcTL(b: Uint8Array) { for (let i = 8; i + 8 < b.length && i < 1 << 20;) { const n = (b[i]! << 24 | b[i + 1]! << 16 | b[i + 2]! << 8 | b[i + 3]!) >>> 0; const t = String.fromCharCode(b[i + 4]!, b[i + 5]!, b[i + 6]!, b[i + 7]!); if (t === "acTL") return true; if (t === "IDAT") return false; i += 12 + n; } return false; }
+function setGif(p: Pic, f: File, frames: ImageBitmap[], starts: number[], dur: number) {
+  p.gif = { frames, starts, i: -1 }; p.kind = "gif"; p.dur = dur; p.key = clipKey(f); p.size = f.size; p.w = frames[0]!.width; p.h = frames[0]!.height; delete p.gifFail;
+}
+function markGifFail(p: Pic, f: File, why: string) {
+  delete p.gif; p.kind = "gif"; p.gifFail = why; p.key ??= clipKey(f); p.size = f.size;
+  const m = `⚠ ${f.name}: couldn't animate this GIF (${why}). It plays as a still.`; status(m); toast(m);
 }
 /** Upload the GIF frame for song time t (looping inside the trim, same as video clips). */
 function syncGif(p: Pic, t: number) {
@@ -255,7 +300,7 @@ async function addClipsThen(files: File[]) {
 }
 let fromClipBtn = false;
 function clipItems(): ClipItem[] {
-  return [...pics, ...audioClips].map((p) => ({ name: p.name || (p.def ? p.def.split("/").pop()! : "picture"), kind: p.kind ?? (/\.gif$/i.test(p.name || p.def || "") ? "gif" : "image"), dur: p.dur, frames: p.gif?.frames.length, url: p.url, key: p.key ?? (p.name || p.def || p.url) }));
+  return [...pics, ...audioClips].map((p) => ({ name: p.name || (p.def ? p.def.split("/").pop()! : "picture"), kind: p.kind ?? (/\.gif$/i.test(p.name || p.def || "") ? "gif" : "image"), dur: p.dur, frames: p.gif?.frames.length, bad: p.gifFail, url: p.url, key: p.key ?? (p.name || p.def || p.url) }));
 }
 /** v0.16: filmstrip image for a GIF row (frames side by side). */
 function gifStrip(it: ClipItem): string | undefined {

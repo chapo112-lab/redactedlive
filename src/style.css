@@ -174,3 +174,4 @@ button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 #motion-pop .ng-row { flex-wrap: wrap; gap: 6px; }
 #motion-pop .ng-row > * { flex: 0 0 auto; }
 #motion-pop .dim.ng-row { display: block; }
+.cp-bad{color:#ffb020;font-weight:700}
