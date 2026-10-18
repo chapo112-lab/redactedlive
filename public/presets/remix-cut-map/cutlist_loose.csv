@@ -1,0 +1,133 @@
+n,time,time_mss,end,length,section,pace,feel,card,reason
+1,0.000,0:00.00,1.161,1.161,intro,half-bar,teal,teal_00_circle.png,"loose: 1 escalator rhythm, doom-cut"
+2,1.161,0:01.16,2.313,1.152,intro,half-bar,teal,teal_01_square.png,"loose: 1 escalator rhythm, doom-cut"
+3,2.313,0:02.31,3.204,0.891,intro,half-bar,teal,teal_02_hstripe.png,"loose: 1 escalator rhythm, doom-cut"
+4,3.204,0:03.20,4.433,1.229,intro,half-bar,teal,teal_03_vstripe.png,"loose: 1 escalator rhythm, doom-cut"
+5,4.433,0:04.43,5.393,0.960,intro,half-bar,teal,teal_04_diamond.png,"loose: 1 escalator rhythm, doom-cut"
+6,5.393,0:05.39,6.503,1.110,intro,half-bar,teal,teal_05_ring.png,"loose: 1 escalator rhythm, doom-cut"
+7,6.503,0:06.50,7.618,1.115,intro,half-bar,teal,teal_00_circle.png,"loose: 1 escalator rhythm, doom-cut"
+8,7.618,0:07.62,10.913,3.295,intro,half-bar,teal,teal_01_square.png,"loose: 1 escalator rhythm, doom-cut"
+9,10.913,0:10.91,11.958,1.045,intro,half-bar,teal,teal_02_hstripe.png,"loose: 1 escalator rhythm, doom-cut"
+10,11.958,0:11.96,12.980,1.022,intro,half-bar,teal,teal_03_vstripe.png,"loose: 1 escalator rhythm, doom-cut"
+11,12.980,0:12.98,16.068,3.088,intro,half-bar,teal,teal_04_diamond.png,"loose: 1 escalator rhythm, doom-cut"
+12,16.068,0:16.07,17.578,1.510,intro,half-bar,teal,teal_05_ring.png,"loose: 1 escalator rhythm, doom-cut"
+13,17.578,0:17.58,18.622,1.044,verse_1,half-bar,teal,teal_00_circle.png,loose: escalator continues through verse
+14,18.622,0:18.62,20.689,2.067,verse_1,half-bar,teal,teal_01_square.png,loose: escalator continues through verse
+15,20.689,0:20.69,21.734,1.045,verse_1,half-bar,purple,purple_00_circle.png,loose: escalator continues through verse
+16,21.734,0:21.73,22.802,1.068,verse_1,half-bar,teal,teal_02_hstripe.png,loose: escalator continues through verse
+17,22.802,0:22.80,24.020,1.218,verse_1,half-bar,teal,teal_03_vstripe.png,loose: escalator continues through verse
+18,24.020,0:24.02,25.111,1.091,verse_1,half-bar,teal,teal_04_diamond.png,loose: escalator continues through verse
+19,25.111,0:25.11,26.103,0.992,verse_1,half-bar,purple,purple_01_square.png,loose: escalator continues through verse
+20,26.103,0:26.10,29.376,3.273,verse_1,half-bar,teal,teal_05_ring.png,loose: escalator continues through verse
+21,29.376,0:29.38,30.430,1.054,verse_1,half-bar,teal,teal_00_circle.png,loose: escalator continues through verse
+22,30.430,0:30.43,31.456,1.026,verse_1,half-bar,teal,teal_01_square.png,loose: escalator continues through verse
+23,31.456,0:31.46,33.628,2.172,verse_1,half-bar,teal,teal_02_hstripe.png,loose: escalator continues through verse
+24,33.628,0:33.63,34.273,0.645,verse_1,half-bar,teal,teal_03_vstripe.png,loose: escalator continues through verse
+25,34.273,0:34.27,36.362,2.089,verse_1,bar,teal,teal_04_diamond.png,loose: breakdown: slower doom cuts
+26,36.362,0:36.36,38.475,2.113,breakdown_build,bar,teal,teal_05_ring.png,loose: breakdown: slower doom cuts
+27,38.475,0:38.48,40.565,2.090,breakdown_build,bar,teal,teal_00_circle.png,loose: breakdown: slower doom cuts
+28,40.565,0:40.56,42.678,2.113,breakdown_build,bar,teal,teal_01_square.png,loose: breakdown: slower doom cuts
+29,42.678,0:42.68,46.858,4.180,breakdown_build,bar,teal,teal_02_hstripe.png,loose: breakdown: slower doom cuts
+30,46.858,0:46.86,49.155,2.297,breakdown_build,bar,teal,teal_03_vstripe.png,loose: breakdown: slower doom cuts
+31,49.155,0:49.16,51.406,2.251,breakdown_build,bar,teal,teal_04_diamond.png,loose: breakdown: slower doom cuts
+32,51.406,0:51.41,52.082,0.676,drop_1,quarter,red,red_00_circle.png,loose: 2 big drop: cuts on the beat
+33,52.082,0:52.08,52.616,0.534,drop_1,quarter,red,red_01_square.png,loose: 2 big drop: cuts on the beat
+34,52.616,0:52.62,53.127,0.511,drop_1,quarter,red,red_02_hstripe.png,loose: 2 big drop: cuts on the beat
+35,53.127,0:53.13,53.661,0.534,drop_1,quarter,red,red_03_vstripe.png,loose: 2 big drop: cuts on the beat
+36,53.661,0:53.66,54.172,0.511,drop_1,quarter,red,red_04_diamond.png,loose: 2 big drop: cuts on the beat
+37,54.172,0:54.17,54.706,0.534,drop_1,quarter,red,red_05_ring.png,loose: 2 big drop: cuts on the beat
+38,54.706,0:54.71,55.217,0.511,drop_1,quarter,red,red_00_circle.png,loose: 2 big drop: cuts on the beat
+39,55.217,0:55.22,55.751,0.534,drop_1,quarter,red,red_01_square.png,loose: 2 big drop: cuts on the beat
+40,55.751,0:55.75,56.262,0.511,drop_1,quarter,red,red_02_hstripe.png,loose: 2 big drop: cuts on the beat
+41,56.262,0:56.26,56.796,0.534,drop_1,quarter,red,red_03_vstripe.png,loose: 2 big drop: cuts on the beat
+42,56.796,0:56.80,57.307,0.511,drop_1,quarter,red,red_04_diamond.png,loose: 2 big drop: cuts on the beat
+43,57.307,0:57.31,57.841,0.534,drop_1,quarter,red,red_05_ring.png,loose: 2 big drop: cuts on the beat
+44,57.841,0:57.84,58.375,0.534,drop_1,quarter,red,red_00_circle.png,loose: 2 big drop: cuts on the beat
+45,58.375,0:58.38,58.909,0.534,drop_1,quarter,red,red_01_square.png,loose: 2 big drop: cuts on the beat
+46,58.909,0:58.91,59.420,0.511,drop_1,quarter,red,red_02_hstripe.png,loose: 2 big drop: cuts on the beat
+47,59.420,0:59.42,59.954,0.534,drop_1,quarter,red,red_03_vstripe.png,loose: 2 big drop: cuts on the beat
+48,59.954,0:59.95,60.465,0.511,drop_1,quarter,red,red_04_diamond.png,loose: 2 big drop: cuts on the beat
+49,60.465,1:00.47,60.976,0.511,drop_1,quarter,red,red_05_ring.png,loose: 2 big drop: cuts on the beat
+50,60.976,1:00.98,61.510,0.534,drop_1,quarter,red,red_00_circle.png,loose: 2 big drop: cuts on the beat
+51,61.510,1:01.51,62.020,0.510,drop_1,quarter,red,red_01_square.png,loose: 2 big drop: cuts on the beat
+52,62.020,1:02.02,62.555,0.535,drop_1,quarter,red,red_02_hstripe.png,loose: 2 big drop: cuts on the beat
+53,62.555,1:02.55,63.065,0.510,drop_1,quarter,red,red_03_vstripe.png,loose: 2 big drop: cuts on the beat
+54,63.065,1:03.06,63.599,0.534,drop_1,quarter,red,red_04_diamond.png,loose: 2 big drop: cuts on the beat
+55,63.599,1:03.60,64.110,0.511,drop_1,quarter,red,red_05_ring.png,loose: 2 big drop: cuts on the beat
+56,64.110,1:04.11,64.621,0.511,drop_1,quarter,red,red_00_circle.png,loose: 2 big drop: cuts on the beat
+57,64.621,1:04.62,65.155,0.534,drop_1,quarter,red,red_01_square.png,loose: 2 big drop: cuts on the beat
+58,65.155,1:05.16,65.666,0.511,drop_1,quarter,red,red_02_hstripe.png,loose: 2 big drop: cuts on the beat
+59,65.666,1:05.67,66.200,0.534,drop_1,quarter,red,red_03_vstripe.png,loose: 2 big drop: cuts on the beat
+60,66.200,1:06.20,66.711,0.511,drop_1,quarter,red,red_04_diamond.png,loose: 2 big drop: cuts on the beat
+61,66.711,1:06.71,67.222,0.511,drop_1,quarter,red,red_05_ring.png,loose: 2 big drop: cuts on the beat
+62,67.222,1:07.22,67.756,0.534,drop_1,quarter,gold,gold_00_circle.png,loose: 2 big drop: cuts on the beat
+63,67.756,1:07.76,68.290,0.534,drop_1,quarter,orange,orange_00_circle.png,loose: 2 big drop: cuts on the beat
+64,68.290,1:08.29,70.960,2.670,drop_1,quarter,red,red_00_circle.png,loose: 2 big drop: cuts on the beat
+65,70.960,1:10.96,71.685,0.725,chorus_1,guitar,orange,orange_01_square.png,loose: 3 change on the guitar (phrase 1)
+66,71.685,1:11.69,72.562,0.877,chorus_1,guitar,orange,orange_02_hstripe.png,loose: 3 change on the guitar (phrase 1)
+67,72.562,1:12.56,73.218,0.656,chorus_1,guitar,orange,orange_03_vstripe.png,loose: 3 change on the guitar (phrase 1)
+68,73.218,1:13.22,74.388,1.170,chorus_1,guitar,orange,orange_04_diamond.png,loose: 3 change on the guitar (phrase 1)
+69,74.388,1:14.39,75.233,0.845,chorus_1,guitar,orange,orange_05_ring.png,loose: 3 change on the guitar (phrase 1)
+70,75.233,1:15.23,76.063,0.830,chorus_1,guitar,orange,orange_00_circle.png,loose: 3 change on the guitar (phrase 1)
+71,76.063,1:16.06,76.835,0.772,chorus_1,guitar,orange,orange_01_square.png,loose: 3 change on the guitar (phrase 1)
+72,76.835,1:16.83,77.687,0.852,chorus_1,guitar,orange,orange_02_hstripe.png,loose: 3 change on the guitar (phrase 1)
+73,77.687,1:17.69,78.169,0.482,chorus_1,guitar,orange,orange_03_vstripe.png,loose: 3 change on the guitar (phrase 2)
+74,78.169,1:18.17,78.971,0.802,chorus_1,guitar,orange,orange_04_diamond.png,loose: 3 change on the guitar (phrase 2)
+75,78.971,1:18.97,79.668,0.697,chorus_1,guitar,orange,orange_05_ring.png,loose: 3 change on the guitar (phrase 2)
+76,79.668,1:19.67,80.345,0.677,chorus_1,guitar,orange,orange_00_circle.png,loose: 3 change on the guitar (phrase 2)
+77,80.345,1:20.34,80.737,0.392,chorus_1,guitar,orange,orange_01_square.png,loose: 3 change on the guitar (phrase 2)
+78,80.737,1:20.74,81.498,0.761,chorus_1,guitar,orange,orange_02_hstripe.png,loose: 3 change on the guitar (phrase 2)
+79,81.498,1:21.50,82.372,0.874,chorus_1,guitar,orange,orange_03_vstripe.png,loose: 3 change on the guitar (phrase 2)
+80,82.372,1:22.37,84.822,2.450,chorus_1,guitar,orange,orange_04_diamond.png,loose: 3 change on the guitar (phrase 2)
+81,84.822,1:24.82,85.867,1.045,chorus_1,guitar,orange,orange_05_ring.png,loose: 3 change on the guitar (phrase 2)
+82,85.867,1:25.87,86.912,1.045,verse_2,half-bar,purple,purple_02_hstripe.png,loose: 4 slower over the vocals (dum-dum was too fast)
+83,86.912,1:26.91,87.980,1.068,verse_2,half-bar,purple,purple_03_vstripe.png,loose: 4 slower over the vocals (dum-dum was too fast)
+84,87.980,1:27.98,89.025,1.045,verse_2,half-bar,purple,purple_04_diamond.png,loose: 4 slower over the vocals (dum-dum was too fast)
+85,89.025,1:29.03,90.070,1.045,verse_2,half-bar,purple,purple_05_ring.png,loose: 4 slower over the vocals (dum-dum was too fast)
+86,90.070,1:30.07,91.115,1.045,verse_2,half-bar,purple,purple_00_circle.png,loose: 4 slower over the vocals (dum-dum was too fast)
+87,91.115,1:31.11,92.288,1.173,verse_2,half-bar,purple,purple_01_square.png,loose: 4 slower over the vocals (dum-dum was too fast)
+88,92.288,1:32.29,93.205,0.917,verse_2,half-bar,purple,purple_02_hstripe.png,loose: 4 slower over the vocals (dum-dum was too fast)
+89,93.205,1:33.20,94.113,0.908,verse_2,half-bar,purple,purple_03_vstripe.png,loose: 4 slower over the vocals (dum-dum was too fast)
+90,94.113,1:34.11,94.761,0.648,verse_2,quarter,purple,purple_04_diamond.png,loose: 5 boom ×8 on the beat
+91,94.761,1:34.76,95.295,0.534,verse_2,quarter,purple,purple_05_ring.png,loose: 5 boom ×8 on the beat
+92,95.295,1:35.30,95.829,0.534,verse_2,quarter,purple,purple_00_circle.png,loose: 5 boom ×8 on the beat
+93,95.829,1:35.83,96.340,0.511,verse_2,quarter,purple,purple_01_square.png,loose: 5 boom ×8 on the beat
+94,96.340,1:36.34,96.874,0.534,verse_2,quarter,purple,purple_02_hstripe.png,loose: 5 boom ×8 on the beat
+95,96.874,1:36.87,97.384,0.510,verse_2,quarter,purple,purple_03_vstripe.png,loose: 5 boom ×8 on the beat
+96,97.384,1:37.38,97.919,0.535,verse_2,quarter,purple,purple_04_diamond.png,loose: 5 boom ×8 on the beat
+97,97.919,1:37.92,98.479,0.560,verse_2,eighth-eased,purple,purple_05_ring.png,loose: 5 change ×11 rapid (eased)
+98,98.479,1:38.48,99.321,0.842,verse_2,eighth-eased,purple,purple_00_circle.png,loose: 5 change ×11 rapid (eased)
+99,99.321,1:39.32,99.881,0.560,verse_2,eighth-eased,purple,purple_01_square.png,loose: 5 change ×11 rapid (eased)
+100,99.881,1:39.88,100.542,0.661,verse_2,eighth-eased,purple,purple_02_hstripe.png,loose: 5 change ×11 rapid (eased)
+101,100.542,1:40.54,102.632,2.090,verse_2,eighth-eased,gold,gold_01_square.png,loose: 5 change ×11 rapid (eased)
+102,102.632,1:42.63,103.211,0.579,verse_2,eighth-eased,purple,purple_03_vstripe.png,loose: 6 brief whole bunch fast
+103,103.211,1:43.21,103.771,0.560,build_2,eighth-eased,teal,teal_05_ring.png,loose: 6 brief whole bunch fast
+104,103.771,1:43.77,106.858,3.087,build_2,eighth-eased,teal,teal_00_circle.png,loose: 6 brief whole bunch fast
+105,106.858,1:46.86,108.233,1.375,build_2,half-bar+guitar,gold,gold_02_hstripe.png,"loose: 6 take-back: slower over guitar, on the beat"
+106,108.233,1:48.23,108.971,0.738,build_2,half-bar+guitar,gold,gold_03_vstripe.png,"loose: 6 take-back: slower over guitar, on the beat"
+107,108.971,1:48.97,110.016,1.045,build_2,half-bar+guitar,gold,gold_04_diamond.png,"loose: 6 take-back: slower over guitar, on the beat"
+108,110.016,1:50.02,114.753,4.737,build_2,half-bar+guitar,gold,gold_05_ring.png,"loose: 6 take-back: slower over guitar, on the beat"
+109,114.753,1:54.75,115.482,0.729,drop_2_chorus,guitar-rapid,red,red_01_square.png,loose: 7 switch to guitar: rapid cuts
+110,115.482,1:55.48,116.843,1.361,drop_2_chorus,half-bar+guitar,red,red_02_hstripe.png,loose: 8 slower with the guitar
+111,116.843,1:56.84,117.911,1.068,drop_2_chorus,half-bar+guitar,red,red_03_vstripe.png,loose: 8 slower with the guitar
+112,117.911,1:57.91,119.513,1.602,drop_2_chorus,half-bar+guitar,red,red_04_diamond.png,loose: 8 slower with the guitar
+113,119.513,1:59.51,120.024,0.511,drop_2_chorus,quarter+guitar,red,red_05_ring.png,loose: 9 picking up cuts with the guitar
+114,120.024,2:00.02,121.092,1.068,drop_2_chorus,quarter+guitar,red,red_00_circle.png,loose: 9 picking up cuts with the guitar
+115,121.092,2:01.09,121.626,0.534,drop_2_chorus,quarter+guitar,red,red_01_square.png,loose: 9 picking up cuts with the guitar
+116,121.626,2:01.63,122.160,0.534,drop_2_chorus,quarter+guitar,red,red_02_hstripe.png,loose: 9 picking up cuts with the guitar
+117,122.160,2:02.16,122.694,0.534,drop_2_chorus,quarter+guitar,red,red_03_vstripe.png,loose: 9 picking up cuts with the guitar
+118,122.694,2:02.69,124.296,1.602,drop_2_chorus,quarter+guitar,red,red_04_diamond.png,loose: 9 picking up cuts with the guitar
+119,124.296,2:04.30,125.899,1.603,drop_2_chorus,half-bar,red,red_05_ring.png,loose: 10 slow beat cuts
+120,125.899,2:05.90,126.433,0.534,drop_2_chorus,quarter+shotgun,red,red_00_circle.png,loose: 11 fast with the beat; guitar like a shotgun
+121,126.433,2:06.43,126.990,0.557,drop_2_chorus,quarter+shotgun,red,red_01_square.png,loose: 11 fast with the beat; guitar like a shotgun
+122,126.990,2:06.99,127.547,0.557,drop_2_chorus,quarter+shotgun,teal,teal_01_square.png,loose: 11 fast with the beat; guitar like a shotgun
+123,127.547,2:07.55,128.288,0.741,drop_2_chorus,quarter+shotgun,purple,purple_04_diamond.png,loose: 11 fast with the beat; guitar like a shotgun
+124,128.288,2:08.29,129.707,1.419,drop_2_chorus,half-bar,orange,orange_00_circle.png,loose: 12 a little slower
+125,129.707,2:09.71,130.798,1.091,outro,half-bar,blue,blue_00_circle.png,loose: 12 a little slower
+126,130.798,2:10.80,131.866,1.068,outro,half-bar,blue,blue_01_square.png,loose: 12 a little slower
+127,131.866,2:11.87,132.400,0.534,outro,half-bar,red,red_02_hstripe.png,loose: 12 a little slower
+128,132.400,2:12.40,132.957,0.557,outro,quarter,blue,blue_02_hstripe.png,loose: 13 ending: beat cut ×5
+129,132.957,2:12.96,133.492,0.535,outro,quarter,blue,blue_03_vstripe.png,loose: 13 ending: beat cut ×5
+130,133.492,2:13.49,134.026,0.534,outro,quarter,blue,blue_04_diamond.png,loose: 13 ending: beat cut ×5
+131,134.026,2:14.03,134.560,0.534,outro,quarter,gold,gold_00_circle.png,loose: 13 ending: beat cut ×5
+132,134.560,2:14.56,136.320,1.760,outro,quarter,blue,blue_05_ring.png,loose: 13 ending: beat cut ×5
