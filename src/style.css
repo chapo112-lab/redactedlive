@@ -130,3 +130,14 @@ button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9999; max-width: 80vw; padding: 10px 16px; border-radius: 10px; background: #2a0d1f; color: #fff; border: 1px solid #ff3fa4; font: 13px system-ui, sans-serif; box-shadow: 0 6px 30px #000a; }
 #toast.ok { background: #0d2a17; border-color: #3fff8a; }
 #app-version { position: fixed; right: 8px; bottom: 6px; z-index: 9998; font: 11px ui-monospace, monospace; color: #fff; background: #000a; padding: 2px 7px; border-radius: 6px; pointer-events: none; }
+.exp-custom{display:flex;gap:10px}.exp-custom label{display:flex!important;align-items:center;gap:6px}
+.exp-custom input{width:80px;font:inherit;color:#e6e8ee;background:#232b3d;border:1px solid #262931;border-radius:8px;padding:6px}
+/* v0.11 compact look grid */
+#board{grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px}
+.tile{border-radius:9px;border-width:1.5px}
+.tile .art{height:40px;font-size:20px}
+.tile .name{padding:3px 5px 4px;font-size:10.5px;min-height:0;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile.template .art{height:34px}
+.tile.template .name small{font-size:9px}
+.tile .votes{top:2px;right:2px;gap:2px}.tile .votes button{padding:0 4px;font-size:10px}
+.tile.starred::after{font-size:10px;top:2px;right:4px}

@@ -124,7 +124,9 @@
 <div id="toast" hidden></div>
 <dialog id="export-dlg">
   <h2>Export video</h2>
-  <label>Part<select id="exp-range"></select></label>
+  <label>All or part<select id="exp-range"></select></label>
+  <div id="exp-custom" class="exp-custom" hidden><label>From <input id="exp-from" placeholder="0:30.00" size="8"><button id="exp-from-ph" class="ghost" type="button" title="Use the playhead">⌖ playhead</button></label><label>To <input id="exp-to" placeholder="0:45.00" size="8"><button id="exp-to-ph" class="ghost" type="button" title="Use the playhead">⌖ playhead</button></label></div>
+  <div id="exp-len" class="dim small"></div>
   <label>Shape<select id="exp-aspect"><option value="w">16:9 wide</option><option value="v">9:16 vertical</option><option value="both">Both</option></select></label>
   <label>Frame rate<select id="exp-fps"><option value="30">30 fps (smaller files)</option><option value="60">60 fps</option></select></label>
   <label class="chk"><input type="checkbox" id="exp-wm"> Watermark (cat logo, bottom-left)</label>
