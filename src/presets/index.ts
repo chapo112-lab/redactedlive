@@ -12,6 +12,7 @@ import { colorPeel } from "./color-peel";
 import { electricEdge } from "./electric-edge";
 import { softFlash } from "./soft-flash";
 import { makeCombo } from "./combos";
+import { SINGLES, NESTED } from "./singles";
 import { microChroma, scanBreathe, grainShimmer, edgePeelDrift, vocalSwell } from "./comfort-glitches";
 import { prismRadialStatic, radialShakeWild, staticMeltdown } from "./breakout-looks";
 
@@ -21,6 +22,7 @@ export const PRESETS: Preset[] = [
   makeCombo("combo-phantom-edge", "Static Phantom + Electric Edge", "Bounces between Static Phantom and Electric Edge on the beat, with both blended underneath.", staticPhantom, electricEdge),
   makeCombo("combo-holo-ghost", "Holo Drift + Ghost Peel", "Bounces between Holo Drift and Ghost Peel on the beat, with both blended underneath.", holoDrift, ghostPeel),
   microChroma, scanBreathe, grainShimmer, edgePeelDrift, vocalSwell,
+  ...SINGLES, ...NESTED,
 ];
 
 /** Starred presets: pinned first on the board with a ⭐, ahead of everything else. */
@@ -45,6 +47,20 @@ export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
   "grain-shimmer": { emoji: "✨", a: "#2a2a2a", b: "#5a4a3a" },
   "edge-peel-drift": { emoji: "🪶", a: "#103a4a", b: "#4a1040" },
   "vocal-swell": { emoji: "🎙️", a: "#4a2a10", b: "#ffb36b" },
+  "fx-bass-breathe": { emoji: "🫁", a: "#1a3a5a", b: "#5ab0ff" },
+  "fx-hue-drift": { emoji: "🎨", a: "#5a1a5a", b: "#ffb05a" },
+  "fx-poster-pulse": { emoji: "🧱", a: "#3a3a1a", b: "#c6ff3a" },
+  "fx-slit-echo": { emoji: "🎞️", a: "#1a1a3a", b: "#8a8aff" },
+  "fx-rgb-orbit": { emoji: "🪐", a: "#3a1a1a", b: "#5affd6" },
+  "fx-snare-bloom": { emoji: "🌟", a: "#2a2a10", b: "#fff07a" },
+  "fx-pixel-sliver": { emoji: "📊", a: "#102a2a", b: "#ff7ad6" },
+  "fx-dither-shimmer": { emoji: "▦", a: "#202020", b: "#9aff9a" },
+  "fx-vignette-pulse": { emoji: "🔦", a: "#000000", b: "#ffb36b" },
+  "fx-ghost-trail": { emoji: "🌫️", a: "#202a3a", b: "#cfd8ff" },
+  "nest-soft-lens": { emoji: "🔍", a: "#0a2a3a", b: "#7fd7ff" },
+  "nest-retro-tv": { emoji: "📼", a: "#3a0a2a", b: "#ff8ac0" },
+  "nest-bar-tour": { emoji: "🧭", a: "#1a3a1a", b: "#ffd23a" },
+  "nest-bar-pulse": { emoji: "🔁", a: "#2a1a3a", b: "#7affc0" },
   "static-meltdown": { emoji: "⚡", a: "#c84bff", b: "#ff3d8a" },
 };
 export type { Preset, FrameIn } from "./types";

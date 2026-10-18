@@ -1,0 +1,48 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>redactedLIVE · Keypad</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#0d0f14;color:#e6e8ee;font:13px system-ui,sans-serif;padding:10px;box-sizing:border-box}
+h1{font-size:14px;margin:0 0 6px}h1 b{color:#ff2bd6}
+#st{font-size:12px;color:#9aa;margin-bottom:8px;min-height:32px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+button{position:relative;background:#1b2030;color:#fff;border:1px solid #2c3550;border-radius:10px;padding:10px 4px 8px;font:600 12px system-ui;cursor:pointer;min-height:58px;overflow:hidden}
+button:active,button.on{background:#ff2bd6;color:#000}
+button kbd{position:absolute;top:3px;left:5px;font:700 10px ui-monospace,monospace;color:#7fd7ff}
+button.on kbd{color:#000}
+button .nm{display:block;margin-top:8px;font-size:11px;line-height:1.15}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.legend{margin-top:8px;font-size:11px;color:#8a90a0;line-height:1.5}
+</style></head><body>
+<h1>redacted<b>LIVE</b> keypad</h1>
+<div id="st">Connecting to the main window…</div>
+<div class="grid" id="slots"></div>
+<div class="row">
+<button data-cmd="burst"><kbd>0</kbd><span class="nm">Burst</span></button>
+<button data-cmd="prevLook"><kbd>−</kbd><span class="nm">Prev look</span></button>
+<button data-cmd="nextLook"><kbd>+</kbd><span class="nm">Next look</span></button>
+<button data-cmd="nextPic"><kbd>*</kbd><span class="nm">Next pic</span></button>
+<button data-cmd="rec" id="b-rec"><kbd>.</kbd><span class="nm">● Rec</span></button>
+<button data-cmd="play" id="b-play"><kbd>Ent</kbd><span class="nm">Play / Pause</span></button>
+<button data-cmd="stop"><kbd></kbd><span class="nm">■ Stop</span></button>
+<button data-cmd="quantize" id="b-q"><kbd>/</kbd><span class="nm">Quantize</span></button>
+</div>
+<div class="row" style="grid-template-columns:1fr"><button data-cmd="full"><kbd>F</kbd><span class="nm">⛶ Fullscreen (main window)</span></button></div>
+<div class="legend">Numpad or number row: <b>1–9</b> looks · <b>0</b> Burst · <b>+ / −</b> next / prev look · <b>*</b> next picture · <b>/</b> quantize (on = change on the next beat) · <b>.</b> record · <b>Enter</b> play. Keys work in this window and in the main window, also while it is fullscreen. From a pop-out window the browser may refuse fullscreen — press <b>F</b> in the main window instead.</div>
+<script>
+const ch = new BroadcastChannel("redactedlive-keypad");
+const st = document.getElementById("st"), slots = document.getElementById("slots");
+for (let n = 1; n <= 9; n++) { const b = document.createElement("button"); b.dataset.slot = n; b.innerHTML = `<kbd>${n}</kbd><span class="nm">—</span>`; slots.appendChild(b); }
+document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.slot) ch.postMessage({ type: "slot", n: +b.dataset.slot }); else if (b.dataset.cmd) ch.postMessage({ type: "cmd", cmd: b.dataset.cmd }); });
+const map = { Numpad0: "burst", Digit0: "burst", NumpadAdd: "nextLook", NumpadSubtract: "prevLook", NumpadMultiply: "nextPic", NumpadDivide: "quantize", NumpadDecimal: "rec", NumpadEnter: "play", KeyF: "full", Space: "burst" };
+document.addEventListener("keydown", (e) => { const m = e.code.match(/^(?:Numpad|Digit)([1-9])$/);
+  if (m) { ch.postMessage({ type: "slot", n: +m[1] }); e.preventDefault(); return; }
+  if (map[e.code]) { ch.postMessage({ type: "cmd", cmd: map[e.code] }); e.preventDefault(); } });
+let seen = 0;
+ch.onmessage = (ev) => { const d = ev.data; if (d.type !== "state") return; seen = Date.now(); window.__kpState = d;
+  st.innerHTML = `Look: <b>${d.look}</b>${d.pending ? ` → <b>${d.pending}</b> on next beat` : ""}<br>${d.playing ? "▶ playing" : "⏸ paused"} · quantize ${d.quantize ? "ON" : "off"}${d.rec ? " · <b style='color:#ff4d6d'>● REC</b>" : ""}`;
+  [...slots.children].forEach((b, i) => { b.querySelector(".nm").textContent = d.slots[i] || "—"; b.classList.toggle("on", d.slots[i] === d.look); });
+  document.getElementById("b-q").classList.toggle("on", d.quantize); document.getElementById("b-rec").classList.toggle("on", d.rec); document.getElementById("b-play").classList.toggle("on", d.playing); };
+ch.postMessage({ type: "hello" });
+setInterval(() => { if (Date.now() - seen > 2500) st.textContent = "Not connected — open redactedLIVE in this browser (same address)."; ch.postMessage({ type: "hello" }); }, 2000);
+</script></body></html>

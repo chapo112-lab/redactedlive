@@ -208,6 +208,14 @@ export class Timeline {
     } else { c.fillStyle = "#5a6070"; c.fillText("Load a song to see the timeline", GUT + 12, (Y.wave + Y.hits) / 2); }
     // Take: lyric cards, looks segments + moves
     const tk = this.host.take();
+    if (tk?.nudges?.length) { // nudge regions: coloured bands over the SONG lane
+      const NC: Record<string, string> = { hum: "#7fd7ff", vibrate: "#ff8a00", pulse: "#ff2bd6", breathe: "#5affd6", shimmer: "#c6ff3a" };
+      c.save(); c.font = "700 10px Inter, system-ui, sans-serif";
+      for (const n of tk.nudges) { if (n.b < this.t0 || n.a > this.t1) continue; const xa = this.xOf(n.a), xb = Math.max(xa + 3, this.xOf(n.b));
+        c.globalAlpha = n.on ? 0.28 : 0.1; c.fillStyle = NC[n.fx] || "#fff"; c.fillRect(xa, Y.wave, xb - xa, Y.hits - Y.wave);
+        c.globalAlpha = n.on ? 1 : 0.4; c.fillRect(xa, Y.wave, xb - xa, 3); c.fillText(`〰 ${n.fx} ${Math.round(n.amt * 100)}%`, xa + 4, Y.wave + 14); }
+      c.restore();
+    }
     if (tk?.lyrics?.length) {
       const lk = tk.lyricsLocked !== false, y0 = Y.lyrics + 2, hh = Y.looks - Y.lyrics - 4;
       c.save(); c.font = "700 10px Inter, system-ui, sans-serif";

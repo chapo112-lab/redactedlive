@@ -13,7 +13,11 @@ export interface Take { version: 1; name: string; song: string; seed: number; st
   /** Onset envelope (base64, 100 Hz) of the song the template was made on, for auto-align. */
   align?: string;
   /** Total seconds the lyric cards were shifted (auto-align + nudges), for display. */
-  lyricShift?: number }
+  lyricShift?: number;
+  /** Manual nudge regions (v0.13): gentle effects over quiet parts, honored in preview + export. */
+  nudges?: Nudge[] }
+export type NudgeFx = "hum" | "vibrate" | "pulse" | "breathe" | "shimmer";
+export interface Nudge { id: number; a: number; b: number; fx: NudgeFx; amt: number; on: boolean }
 /** Lyric on screen at t (lyrics sorted by start). */
 export function lyricAt(l: Lyric[] | undefined, t: number): Lyric | null {
   if (!l || !l.length) return null;

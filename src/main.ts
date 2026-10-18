@@ -14,6 +14,8 @@ import { exportMp4, canExport, preloadBrand, previewEnding } from "./export";
 import { Timeline, timecode } from "./timeline";
 import { buildTemplate, templateFileName, parseTemplate, songWarnings, templateToTake, cardKey, card916, TEMPLATE_EXT, type LiveTemplate } from "./template";
 import { saveCard, loadCard } from "./cardstore";
+import { mountClipList, getTrim, setTrim, type ClipItem } from "./clips";
+import type { NudgeFx } from "./take";
 import { onsetEnvelope, monoOf, envToB64, envFromB64, findShift } from "./align";
 import { lyricAt, lyricHold, shiftLyrics, stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
 import { barBeat, cycleSteps } from "./hits";
@@ -28,6 +30,24 @@ const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPr
 if (!gl) document.body.innerHTML = "<p style='padding:20px'>This browser has no WebGL2. Try Chrome.</p>";
 
 const progCover = compile(gl, COVER), progStatic = compile(gl, STATIC), progCard = compile(gl, CARD);
+// v0.13 nudge regions: one small pass, only runs inside an active region.
+const progNudge = compile(gl, `#version 300 es
+precision highp float; uniform sampler2D u_texture; uniform float u_time, u_amt, u_mode, u_drive; in vec2 v_uv; out vec4 outColor;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec2 uv = v_uv; float k = u_amt * (0.35 + 0.65 * u_drive);
+  if (u_mode < 0.5) { vec3 c = texture(u_texture, uv).rgb; outColor = vec4(c * (1.0 + 0.035 * k * sin(u_time * 6.283 * 1.5)), 1.0); return; }            // hum: ±3.5% glow at 1.5 Hz
+  if (u_mode < 1.5) { vec2 px = 1.0 / vec2(textureSize(u_texture, 0)); uv += vec2(sin(u_time * 6.283 * 7.0), cos(u_time * 6.283 * 5.0)) * px * 1.5 * k; } // vibrate: ≤ 1.5 px
+  else if (u_mode < 2.5) { uv = (uv - 0.5) * (1.0 - 0.008 * k * (0.5 + 0.5 * sin(u_time * 6.283 * 2.0))) + 0.5; }                                     // micro pulse: ≤ 0.8% at 2 Hz
+  else if (u_mode < 3.5) { uv = (uv - 0.5) * (1.0 - 0.015 * k * (0.5 + 0.5 * sin(u_time * 6.283 * 0.5))) + 0.5; }                                    // breathe: ≤ 1.5% at 0.5 Hz
+  vec3 c = texture(u_texture, uv).rgb;
+  if (u_mode > 3.5) { float n = hash(floor(uv * vec2(textureSize(u_texture, 0)) / 1.5) + floor(u_time * 12.0)) - 0.5; c += n * 0.03 * k; }            // shimmer: ≤ 3% grain
+  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`);
+let nudgeTgt: ReturnType<typeof target> | null = null, nudgeW = 0, nudgeH = 0;
+// Quiet-part auto-gain: levels relative to a slow rolling average so soft vocals/pads still move things a little.
+let autoGain = localStorage.getItem("redactedlive.autogain") !== "0";
+let lvlMid = 0.05, lvlE = 0.05, qMid = 0, qOn = 0, prevE = 0;
 const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -107,7 +127,8 @@ resize();
 fw.resize(W, H);
 
 // ---------- Pictures (preloaded onto the GPU), hold 1–2 ----------
-type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string; name?: string };
+type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string; name?: string;
+  kind?: "image" | "gif" | "video" | "audio"; dur?: number; vid?: HTMLVideoElement; key?: string; size?: number };
 const pics: Pic[] = [];
 let cur: Pic | null = null;
 let held: Pic[] = [];
@@ -165,6 +186,59 @@ async function addFiles(files: FileList | File[]) {
   refreshSprites();
   renderThumbs();
 }
+// ---- Clips (v0.13): video pictures with per-clip trims, audio clips listed for trimming ----
+const VIDEO_EXT = /\.(mp4|mov|m4v|webm)$/i;
+const isVideo = (f: File) => f.type.startsWith("video/") || VIDEO_EXT.test(f.name);
+const audioClips: Pic[] = [];
+const clipKey = (f: File) => `${f.name}|${f.size}`;
+async function makeVideoPic(f: File): Promise<Pic | null> {
+  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = false; v.src = URL.createObjectURL(f);
+  const ok = await new Promise<boolean>((r) => { v.onloadeddata = () => r(true); v.onerror = () => r(false); setTimeout(() => r(false), 15000); });
+  if (!ok) { toast(`Couldn't open video ${f.name} in this browser.`); return null; }
+  const t = tex(gl); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, v);
+  return { t, w: v.videoWidth, h: v.videoHeight, url: v.src, name: f.name, kind: "video", dur: v.duration, vid: v, key: clipKey(f), size: f.size };
+}
+async function makeAudioClip(f: File): Promise<Pic | null> {
+  const a = document.createElement("audio"); a.preload = "metadata"; a.src = URL.createObjectURL(f);
+  const ok = await new Promise<boolean>((r) => { a.onloadedmetadata = () => r(true); a.onerror = () => r(false); setTimeout(() => r(false), 10000); });
+  return ok ? { t: null as unknown as WebGLTexture, w: 0, h: 0, url: a.src, name: f.name, kind: "audio", dur: a.duration, key: clipKey(f), size: f.size } : null;
+}
+/** Clip time for song time t: loops inside the clip's trim, so live and export match. */
+function clipTime(p: Pic, t: number): number { const tr = getTrim(p.key!, p.dur || 0), len = Math.max(0.05, tr.b - tr.a); return tr.a + (((t % len) + len) % len); }
+function syncClip(p: Pic, t: number) {
+  const v = p.vid!, want = clipTime(p, t), playing = !!audio.el && !audio.el.paused;
+  if (Math.abs(v.currentTime - want) > 0.25) v.currentTime = want;
+  if (playing && v.paused) void v.play().catch(() => {}); else if (!playing && !v.paused) v.pause();
+}
+function seekClip(p: Pic, t: number): Promise<void> {
+  const v = p.vid!; if (!v.paused) v.pause();
+  if (Math.abs(v.currentTime - t) < 1e-3) return Promise.resolve();
+  return new Promise((r) => { const done = () => { v.removeEventListener("seeked", done); r(); }; v.addEventListener("seeked", done); v.currentTime = t; setTimeout(done, 2000); });
+}
+/** "Add pictures" / "Add clips": videos and audio become clips; everything else goes the usual way. */
+async function addClipsThen(files: File[]) {
+  const vids = files.filter((f) => isVideo(f)), auds = files.filter((f) => !isVideo(f) && isAudio(f) && !isImage(f) && fromClipBtn);
+  const rest = files.filter((f) => !vids.includes(f) && !auds.includes(f));
+  for (const f of vids) { const p = await makeVideoPic(f); if (p) { pics.push(p); if (!cur) cur = p; } }
+  for (const f of auds) { const p = await makeAudioClip(f); if (p) audioClips.push(p); }
+  for (const p of pics) if (!p.kind) { p.kind = /\.gif$/i.test(p.name || p.url) ? "gif" : "image"; p.key ??= p.name || p.def || p.url; }
+  if (rest.length) await handleFiles(rest); else { refreshSprites(); renderThumbs(); }
+  clipList?.refresh();
+}
+let fromClipBtn = false;
+function clipItems(): ClipItem[] {
+  return [...pics, ...audioClips].map((p) => ({ name: p.name || (p.def ? p.def.split("/").pop()! : "picture"), kind: p.kind ?? (/\.gif$/i.test(p.name || p.def || "") ? "gif" : "image"), dur: p.dur, url: p.url, key: p.key ?? (p.name || p.def || p.url) }));
+}
+async function clipThumb(it: ClipItem): Promise<string | undefined> {
+  if (it.kind !== "video") return it.url || undefined;
+  const p = pics.find((x) => x.key === it.key); if (!p?.vid) return undefined;
+  const v = document.createElement("video"); v.muted = true; v.src = p.url;
+  await new Promise<void>((r) => { v.onloadeddata = () => r(); v.onerror = () => r(); setTimeout(r, 5000); });
+  await new Promise<void>((r) => { v.onseeked = () => r(); v.currentTime = Math.min(1, (p.dur || 1) / 3); setTimeout(r, 3000); });
+  const c = document.createElement("canvas"); c.width = 128; c.height = 72; c.getContext("2d")!.drawImage(v, 0, 0, 128, 72); v.removeAttribute("src"); v.load();
+  return c.toDataURL("image/jpeg", 0.7);
+}
+let clipList: ReturnType<typeof mountClipList> | null = null;
 /** Pictures in play: the held ones if any, else all. */
 const pool = () => (held.length ? held : pics);
 function renderThumbs() {
@@ -395,6 +469,7 @@ function renderFrame(nowMs: number) {
   const a = offline ? offline.a : { ...latest, beat: pendingBeat, hiHit: pendingHi }; if (!offline) { pendingBeat = false; pendingHi = false; }
   const preset = PRESETS[presetIdx]!;
   bassS = lerp(bassS, a.bass, 0.35); energyS = lerp(energyS, a.energy, 0.25);
+  if (a.beat && pendingLook !== null) { const pl = pendingLook; pendingLook = null; setPreset(pl); }
   if (a.beat) {
     hit = 1; beatIndex++;
     if (songCycle()) stats.swaps++;
@@ -404,6 +479,13 @@ function renderFrame(nowMs: number) {
     if (!songCycle() && beatCycle && !camOn && !fwOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
   }
   hiS = lerp(hiS, a.hi, 0.3);
+  if (autoGain) { // rolling level (~4 s); "quiet" when the track is soft overall
+    const kl = 1 - Math.exp(-dt / 4); lvlMid += (a.mid - lvlMid) * kl; lvlE += (a.energy - lvlE) * kl;
+    const quiet = 1 - Math.min(1, Math.max(0, (lvlE - 0.12) / 0.2));
+    const nm = Math.min(1, Math.max(0, a.mid / (lvlMid + 0.02) - 0.7)), on = Math.min(1, Math.max(0, (a.energy - prevE) / (lvlE + 0.02) * 2)); prevE = a.energy;
+    qMid += (nm * quiet - qMid) * (1 - Math.exp(-dt / (nm * quiet > qMid ? 0.15 : 0.5)));
+    qOn += (on * quiet - qOn) * (1 - Math.exp(-dt / (on * quiet > qOn ? 0.08 : 0.35)));
+  } else { qMid = 0; qOn = 0; }
   midS = lerp(midS, a.mid, 1 - Math.exp(-dt / 0.25)); // sustained: ~¼ s
   if (a.hiHit) { crackle = 1; stats.crackles++; }
   if (a.beat) buzz = 1;
@@ -430,7 +512,14 @@ function renderFrame(nowMs: number) {
     gl.bindTexture(gl.TEXTURE_2D, camTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, camVideo);
     srcTex = camTex; sw = camVideo.videoWidth; sh = camVideo.videoHeight;
-  } else { const pic = cur ?? placeholderPic; if (!pic) return; srcTex = pic.t; sw = pic.w; sh = pic.h; }
+  } else {
+    const pic = cur ?? placeholderPic; if (!pic) return;
+    if (pic.vid && pic.vid.readyState >= 2) {
+      if (!offline) syncClip(pic, songT >= 0 ? songT : (nowMs - t0) / 1000);
+      gl.bindTexture(gl.TEXTURE_2D, pic.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, pic.vid);
+    }
+    srcTex = pic.t; sw = pic.w; sh = pic.h;
+  }
   { const pl = (window as any).__picLog as any[] | undefined; if (pl) pl.push({ t: songT, off: !!offline, pic: cur ? pics.indexOf(cur) : -1, fw: fwOn, cam: camOn }); }
   if (frozen) return;
   const time = songT >= 0 ? songT : (nowMs - t0) / 1000;
@@ -438,9 +527,22 @@ function renderFrame(nowMs: number) {
   pass(gl, progCover, srcTex, base, time);
   gl.uniform2f(progCover.u("u_res"), W, H); gl.uniform2f(progCover.u("u_img"), sw, sh); gl.uniform1f(progCover.u("u_zoom"), zoom);
   draw(gl);
-  const f: FrameIn = { gl, W, H, time, dt, base, mayhem, beat: a.beat, beatIndex, hit, burst, burstFired, bass: bassS, energy: energyS, hi: Math.max(hiS, crackle), mid: midS };
+  // Auto-gain adds at most a gentle 0.45 / 0.3 to mids/bass during quiet stretches only.
+  const f: FrameIn = { gl, W, H, time, dt, base, mayhem, beat: a.beat, beatIndex, hit, burst, burstFired, bass: Math.max(bassS, 0.3 * qOn), energy: energyS, hi: Math.max(hiS, crackle), mid: Math.max(midS, 0.45 * qMid) };
+  (stats as any).quietMid = +qMid.toFixed(3);
   burstFired = false;
-  const out = instances[presetIdx]!.render(f);
+  let out = instances[presetIdx]!.render(f);
+  { // nudge regions
+    const nt = songT >= 0 ? songT : -1, nz = nt >= 0 ? take?.nudges?.find((n) => n.on && nt >= n.a - 0.3 && nt <= n.b + 0.3) : undefined;
+    if (nz) {
+      const edge = Math.min(1, Math.max(0, (nt - nz.a + 0.3) / 0.3), Math.max(0, (nz.b + 0.3 - nt) / 0.3));
+      if (!nudgeTgt || nudgeW !== W || nudgeH !== H) { if (nudgeTgt) freeTargets(gl, [nudgeTgt]); nudgeTgt = target(gl, W, H); nudgeW = W; nudgeH = H; }
+      pass(gl, progNudge, out, nudgeTgt, time);
+      gl.uniform1f(progNudge.u("u_amt"), nz.amt * edge * edge * (3 - 2 * edge)); gl.uniform1f(progNudge.u("u_mode"), ["hum", "vibrate", "pulse", "breathe", "shimmer"].indexOf(nz.fx));
+      gl.uniform1f(progNudge.u("u_drive"), Math.min(1, Math.max(qMid, midS, bassS))); draw(gl); out = nudgeTgt.t;
+      (stats as any).nudge = nz.fx;
+    } else (stats as any).nudge = null;
+  }
   // Buzzy static → screen
   const S = progStatic; pass(gl, S, out, null, time);
   gl.uniform1f(S.u("u_amt"), staticAmt * lerp(0.45, 1.25, mayhem));
@@ -544,6 +646,98 @@ const actions: Record<string, () => void> = {
   full: () => { const s = $("stage"); document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen(); },
 };
 (window as any).__actions = actions;
+// ---- Live Keypad (v0.13): numpad / number keys + a pop-out or floating keypad over BroadcastChannel ----
+let pendingLook: number | null = null;
+let quantize = localStorage.getItem("redactedlive.quantize") !== "0";
+/** Keypad slots 1–9: the first nine looks that aren't hidden, in board order. */
+function slotLooks(): number[] { return PRESETS.map((p, i) => ({ p, i })).filter(({ p }) => votes[p.id] !== "hide").slice(0, 9).map(({ i }) => i); }
+function triggerSlot(n: number) {
+  const i = slotLooks()[n - 1]; if (i === undefined) return;
+  if (quantize && audio.el && !audio.el.paused) { pendingLook = i; toast(`Look ${n}: ${PRESETS[i]!.name} — on the next beat`, true); }
+  else setPreset(i);
+  kpState();
+}
+const kpCmd: Record<string, () => void> = {
+  burst: () => actions.burst!(), nextLook: () => setPreset(presetIdx + 1), prevLook: () => setPreset(presetIdx - 1),
+  nextPic: () => actions.next!(), prevPic: () => actions.prev!(), rec: () => toggleRec(), play: () => togglePlay(),
+  stop: () => { const el = audio.el; if (el) { el.pause(); seekTo(0); syncTransport(); } }, full: () => actions.full!(),
+  quantize: () => { quantize = !quantize; localStorage.setItem("redactedlive.quantize", quantize ? "1" : "0"); toast(`Quantize ${quantize ? "ON — looks change on the next beat" : "OFF — looks change instantly"}`, true); },
+};
+function keypadKey(code: string): boolean {
+  const m = code.match(/^(?:Numpad|Digit)([1-9])$/); if (m) { triggerSlot(+m[1]!); return true; }
+  const map: Record<string, string> = { Numpad0: "burst", Digit0: "burst", NumpadAdd: "nextLook", NumpadSubtract: "prevLook", NumpadMultiply: "nextPic", NumpadDivide: "quantize", NumpadDecimal: "rec", NumpadEnter: "play" };
+  const c = map[code]; if (!c) return false; kpCmd[c]!(); kpState(); return true;
+}
+const kpChan = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("redactedlive-keypad") : null;
+function kpState() {
+  kpChan?.postMessage({ type: "state", look: PRESETS[presetIdx]!.name, pending: pendingLook !== null ? PRESETS[pendingLook]!.name : null, quantize, rec: !!recording,
+    playing: !!audio.el && !audio.el.paused, slots: slotLooks().map((i) => PRESETS[i]!.name) });
+}
+if (kpChan) kpChan.onmessage = (ev) => {
+  const d = ev.data || {}; (window as any).__kpLast = d;
+  if (d.type === "hello") kpState();
+  else if (d.type === "slot") triggerSlot(+d.n);
+  else if (d.type === "cmd" && kpCmd[d.cmd]) { kpCmd[d.cmd]!(); kpState(); }
+};
+setInterval(kpState, 1000);
+function openKeypadWindow() {
+  const w = window.open("/keypad.html", "redactedlive-keypad", "popup,width=360,height=520");
+  if (!w) { toast("The browser blocked the pop-out — using the floating keypad instead."); toggleFloatingKeypad(true); }
+}
+function toggleFloatingKeypad(force?: boolean) {
+  let p = document.getElementById("kp-float");
+  if (p && force !== true) { p.remove(); return; }
+  if (p) return;
+  p = document.createElement("div"); p.id = "kp-float";
+  p.innerHTML = `<div class="kp-bar">⌨ Live Keypad <button class="ghost" id="kp-close">✕</button></div><iframe src="/keypad.html?embed=1" title="Live Keypad"></iframe>`;
+  document.body.appendChild(p);
+  $("kp-close").onclick = () => p!.remove();
+  const bar = p.querySelector(".kp-bar") as HTMLElement; let sx = 0, sy = 0, ox = 0, oy = 0;
+  bar.onpointerdown = (e) => { if ((e.target as HTMLElement).closest("button")) return; sx = e.clientX; sy = e.clientY; const r = p!.getBoundingClientRect(); ox = r.left; oy = r.top; bar.setPointerCapture(e.pointerId); };
+  bar.onpointermove = (e) => { if (!bar.hasPointerCapture(e.pointerId)) return; p!.style.left = Math.max(0, ox + e.clientX - sx) + "px"; p!.style.top = Math.max(0, oy + e.clientY - sy) + "px"; p!.style.right = "auto"; p!.style.bottom = "auto"; };
+}
+$("kp-pop").onclick = openKeypadWindow;
+// ---- Nudge regions UI: select (WORK strip / In-Out / playhead), pick an effect, done ----
+let nudgeSeq = Date.now() % 100000;
+function addNudge(fx: NudgeFx, amt: number) {
+  if (!analysis) { toast("Load a song first."); return; }
+  if (!take) { newTake(); selectTake(takes.length - 1); renderTakes(); }
+  const r = tl.work ?? (tl.marks.in !== null && tl.marks.out !== null && tl.marks.out > tl.marks.in ? { a: tl.marks.in, b: tl.marks.out } : { a: songNow(), b: Math.min(songDur(), songNow() + 4) });
+  editTake(() => { (take!.nudges ??= []).push({ id: ++nudgeSeq, a: r.a, b: r.b, fx, amt, on: true }); take!.nudges.sort((x, y) => x.a - y.a); });
+  tl.invalidate(); renderNudges(); toast(`Nudge "${fx}" ${Math.round(amt * 100)}% added ${r.a.toFixed(1)}–${r.b.toFixed(1)} s`, true);
+}
+function renderNudges() {
+  const box = $("ng-list"); const ns = take?.nudges ?? [];
+  box.innerHTML = ns.length ? "" : `<div class="dim small">No nudges yet. Drag on the WORK strip (or set I/O marks, or just park the playhead), pick an effect, press ＋ Add.</div>`;
+  for (const n of ns) {
+    const row = document.createElement("div"); row.className = "ng-row";
+    row.innerHTML = `<input type="checkbox" ${n.on ? "checked" : ""} title="On/off"><span class="small">${n.a.toFixed(1)}–${n.b.toFixed(1)} s</span>
+      <select>${NUDGE_FX.map((f) => `<option ${f === n.fx ? "selected" : ""}>${f}</option>`).join("")}</select>
+      <input type="range" min="0.1" max="1" step="0.05" value="${n.amt}" title="Intensity"><button class="ghost go" title="Go there">▶</button><button class="ghost del" title="Delete">✕</button>`;
+    const [chk, , sel, rng] = [...row.children] as HTMLInputElement[];
+    chk!.onchange = () => { editTake(() => { n.on = chk!.checked; }); tl.invalidate(); };
+    (sel as unknown as HTMLSelectElement).onchange = () => { editTake(() => { n.fx = (sel as unknown as HTMLSelectElement).value as NudgeFx; }); tl.invalidate(); };
+    rng!.onchange = () => { editTake(() => { n.amt = +rng!.value; }); tl.invalidate(); };
+    (row.querySelector(".go") as HTMLElement).onclick = () => seekTo(n.a);
+    (row.querySelector(".del") as HTMLElement).onclick = () => { editTake(() => { take!.nudges = take!.nudges!.filter((x) => x !== n); }); tl.invalidate(); renderNudges(); };
+    box.appendChild(row);
+  }
+}
+const NUDGE_FX: NudgeFx[] = ["hum", "vibrate", "pulse", "breathe", "shimmer"];
+$("nudge-btn").onclick = () => { const p = $("nudge-pop"); p.hidden = !p.hidden; if (!p.hidden) renderNudges(); };
+$("ng-add").onclick = () => addNudge($<HTMLSelectElement>("ng-fx").value as NudgeFx, +$<HTMLInputElement>("ng-amt").value);
+$("ng-close").onclick = () => ($("nudge-pop").hidden = true);
+$<HTMLInputElement>("ng-auto").checked = autoGain;
+$<HTMLInputElement>("ng-auto").onchange = (e) => { autoGain = (e.target as HTMLInputElement).checked; localStorage.setItem("redactedlive.autogain", autoGain ? "1" : "0"); };
+(window as any).__nudge = { add: addNudge, list: () => take?.nudges ?? [], setAutoGain: (v: boolean) => { autoGain = v; } };
+$("clip-list-btn").onclick = () => { const p = $("clip-panel"); p.hidden = !p.hidden; if (!p.hidden) { clipList ??= mountClipList({ items: clipItems, thumb: clipThumb, onTrim: (it, t) => toast(`Trimmed ${it.name}: ${t.a.toFixed(1)}–${t.b.toFixed(1)} s`, true) }); clipList.refresh(); } };
+$("cp-close").onclick = () => ($("clip-panel").hidden = true);
+const clipInput = $<HTMLInputElement>("clipfile");
+$("cp-add").onclick = () => { clipInput.value = ""; clipInput.click(); };
+clipInput.onchange = () => { if (clipInput.files?.length) { fromClipBtn = true; addClipsThen([...clipInput.files]).finally(() => (fromClipBtn = false)); } };
+(window as any).__clips = { setTrim, getTrim, holdKey: (k: string) => { const p = pics.find((x) => x.key === k); if (p) { held = [p]; cur = p; renderThumbs(); } }, items: clipItems, addClips: (f: File[]) => { fromClipBtn = true; return addClipsThen(f).finally(() => (fromClipBtn = false)); }, rows: () => clipList?.rows() ?? 0, refresh: () => clipList?.refresh() };
+$("kp-float-btn").onclick = () => toggleFloatingKeypad();
+(window as any).__keypad = { triggerSlot, kpCmd, slotLooks, get quantize() { return quantize; }, get pending() { return pendingLook; } };
 $("pad-cycle").classList.toggle("on", beatCycle);
 for (const k of Object.keys(actions)) $("pad-" + k).addEventListener("click", actions[k]!);
 $("mic").onclick = startMic;
@@ -558,7 +752,7 @@ void loadDefaults();
 const showFreeze = () => { $("freeze").classList.toggle("on", frozen); $("frozen").hidden = !frozen; };
 const toggleFreeze = () => { frozen = !frozen; showFreeze(); rec("freeze", frozen); };
 $("freeze").onclick = toggleFreeze;
-imgInput.onchange = () => { if (imgInput.files?.length) handleFiles([...imgInput.files]).catch((e) => toast("Couldn't add those: " + ((e as Error)?.message || e))); };
+imgInput.onchange = () => { if (imgInput.files?.length) addClipsThen([...imgInput.files]).catch((e) => toast("Couldn't add those: " + ((e as Error)?.message || e))); };
 const sm = $<HTMLInputElement>("sizemix");
 sm.oninput = () => { fw.sizeMix = +sm.value / 100; };
 const wordsIn = $<HTMLInputElement>("words");
@@ -587,6 +781,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape" && tl.selected) { tl.selected = null; showSel(); tl.invalidate(); return; }
   const k = e.key.toLowerCase();
   if (e.shiftKey && /^Digit[1-9]$/.test(e.code)) { setPreset(+e.code.slice(5) - 1); return; }
+  if (!e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && keypadKey(e.code)) { e.preventDefault(); return; }
   if (k === " ") { e.preventDefault(); actions.burst!(); }
   else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); nudge(k === "arrowright" ? 1 : -1, e.shiftKey, e.altKey); }
   else if (k === "." || k === ">") actions.next!(); else if (k === "," || k === "<") actions.prev!();
@@ -710,8 +905,8 @@ function editTake(fn: () => void, snap: string | null = snapTake()) {
 function afterEdit() { if (!take) return; saveTakes(songKey, takes); tl.invalidate(); lastApplied = -1; renderTakes(); showSel(); showUndo(); showLyricLock(); }
 // ---- Undo / redo: snapshots of the take (tiny JSON, so this is cheap) ----
 const undoStack: string[] = [], redoStack: string[] = [];
-const snapTake = () => (take ? JSON.stringify({ start: take.start, events: take.events, seed: take.seed, lyrics: take.lyrics ?? [], lyricsLocked: take.lyricsLocked, lyricShift: take.lyricShift ?? 0 }) : null);
-function restoreTake(js: string) { const o = JSON.parse(js); take!.start = o.start; take!.events = o.events; take!.seed = o.seed; take!.lyrics = o.lyrics; take!.lyricsLocked = o.lyricsLocked; take!.lyricShift = o.lyricShift ?? 0; setSeed(o.seed); if (tl.selLyric) tl.selLyric = take!.lyrics?.find((l) => l.id === tl.selLyric!.id) ?? null; if (tl.selected && !take!.events.some((e) => e.id === tl.selected!.id)) tl.selected = null; else if (tl.selected) tl.selected = take!.events.find((e) => e.id === tl.selected!.id)!; }
+const snapTake = () => (take ? JSON.stringify({ start: take.start, events: take.events, seed: take.seed, lyrics: take.lyrics ?? [], lyricsLocked: take.lyricsLocked, lyricShift: take.lyricShift ?? 0, nudges: take.nudges ?? [] }) : null);
+function restoreTake(js: string) { const o = JSON.parse(js); take!.start = o.start; take!.events = o.events; take!.seed = o.seed; take!.lyrics = o.lyrics; take!.lyricsLocked = o.lyricsLocked; take!.lyricShift = o.lyricShift ?? 0; take!.nudges = o.nudges ?? []; setSeed(o.seed); if (tl.selLyric) tl.selLyric = take!.lyrics?.find((l) => l.id === tl.selLyric!.id) ?? null; if (tl.selected && !take!.events.some((e) => e.id === tl.selected!.id)) tl.selected = null; else if (tl.selected) tl.selected = take!.events.find((e) => e.id === tl.selected!.id)!; }
 function undo() { if (!take || !undoStack.length) return; redoStack.push(snapTake()!); restoreTake(undoStack.pop()!); afterEdit(); status("Undo"); }
 function redo() { if (!take || !redoStack.length) return; undoStack.push(snapTake()!); restoreTake(redoStack.pop()!); afterEdit(); status("Redo"); }
 function showUndo() { $<HTMLButtonElement>("undo").disabled = !undoStack.length; $<HTMLButtonElement>("redo").disabled = !redoStack.length; }
@@ -911,7 +1106,8 @@ function offlineAudio(prev: number, t: number): AudioFrame {
   return { bassRaw: v.bass, mid: v.mid, hi: v.hi, energy: v.energy, bass: v.bass, hiHit: countIn(h.cymbal, prev, t) > 0, beat, flux: 0, bpm: Math.round(an.grid.bpm) };
 }
 let offPrev = 0;
-function renderOffline(t: number, dt: number) {
+async function renderOffline(t: number, dt: number) {
+  if (cur?.vid) await seekClip(cur, clipTime(cur, t)); // frame-exact trimmed clip time in exports
   offline = { t, dt, a: offlineAudio(offPrev, t) };
   try { renderFrame(t * 1000); drawLyric(t); } finally { offline = null; offPrev = t; }
 }
@@ -921,6 +1117,7 @@ function resetEngine() {
   if (take) { used.add(take.start.preset); for (const e of take.events) if (e.type === "preset") used.add(e.v); }
   PRESETS.forEach((p, i) => { if (used.has(p.id)) { instances[i] = p.create(gl); instances[i]!.resize(W, H); } });
   fw.reset();
+  lvlMid = 0.05; lvlE = 0.05; qMid = 0; qOn = 0; prevE = 0;
   hit = 0; burst = 0; burstFired = false; zoom = 1; bassS = 0; energyS = 0; hiS = 0; midS = 0; crackle = 0; buzz = 0; sBurst = 0; kickPeak = 0;
   beatIndex = 0; beatLen = 0.5; lastBeatMs = -1e9;
 }
