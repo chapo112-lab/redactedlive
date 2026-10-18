@@ -1,5 +1,5 @@
 /** Clip list (v0.13): virtualized list of pictures/clips with type, duration and per-clip trim handles. */
-export interface ClipItem { name: string; kind: "image" | "gif" | "video" | "audio"; dur?: number; url: string; key: string; thumb?: string; frames?: number }
+export interface ClipItem { name: string; kind: "image" | "gif" | "video" | "audio"; dur?: number; url: string; key: string; thumb?: string; frames?: number; bad?: string }
 export interface Trim { a: number; b: number }
 const TRIM_KEY = "redactedlive.trims";
 let trims: Record<string, Trim> = {};
@@ -30,7 +30,7 @@ export function mountClipList(opts: { items: () => ClipItem[]; thumb: (it: ClipI
       const timed = it.dur !== undefined && (it.kind === "video" || it.kind === "audio" || it.kind === "gif");
       const film = timed && it.kind === "gif" ? opts.strip?.(it) : undefined;
       row.innerHTML = `<div class="cp-th">${th ? `<img src="${th}" loading="lazy">` : `<span>${ICON[it.kind]}</span>`}</div>
-        <div class="cp-meta"><div class="cp-name" title="${it.name}">${ICON[it.kind]} ${it.name}</div><div class="dim small">${it.kind.toUpperCase()} · ${timed ? fmt(it.dur!) + (it.frames ? ` · ${it.frames} frames` : "") : it.kind === "gif" ? "GIF (shown as a still)" : "still"} <span class="cp-trim"></span></div></div>
+        <div class="cp-meta"><div class="cp-name" title="${it.name}">${ICON[it.kind]} ${it.name}</div><div class="dim small">${it.kind.toUpperCase()} · ${timed ? fmt(it.dur!) + (it.frames ? ` · ${it.frames} frames` : "") : it.kind === "gif" ? (it.bad ? `<span class="cp-bad" title="${it.bad}">⚠ GIF didn't decode: still</span>` : "GIF (shown as a still)") : "still"} <span class="cp-trim"></span></div></div>
         <div class="cp-strip-wrap">${timed ? `<div class="cp-rel" style="width:${Math.max(4, (it.dur! / maxDur) * 100)}%"></div><div class="cp-strip-scroll"><div class="cp-strip"${film ? ` style="background:url(${film}) no-repeat;background-size:100% 100%"` : ""}><div class="cp-sel"></div><i class="cp-h a"></i><i class="cp-h b"></i></div></div>` : ""}</div>
         ${timed ? `<div class="cp-zoom"><button class="ghost zi" title="Zoom in">🔍+</button><button class="ghost zo" title="Zoom out">−</button></div>` : ""}`;
       spacer.appendChild(row);
