@@ -32,6 +32,12 @@ function walk(dir, depth, out) {
 export function readPreset(dir) {
   const files = walk(dir, 2, []);
   const tpl = files.find((f) => f.toLowerCase().endsWith(".rmtemplate.json"));
+  const kitFile = files.find((f) => path.basename(f).toLowerCase() === "kit.json");
+  if (!tpl && kitFile) {
+    // Song-agnostic picture kit: no template, just a picture pool that cycles on any song's beats.
+    let name = path.basename(dir); try { name = JSON.parse(fs.readFileSync(kitFile, "utf8")).name || name; } catch { /* default name */ }
+    return { dir, name, kind: "kit", template: "", cards: files.filter((f) => IMG.test(f)).map((f) => path.relative(dir, f)).sort() };
+  }
   if (!tpl) return null;
   let name = path.basename(dir);
   try { const j = JSON.parse(fs.readFileSync(tpl, "utf8")); name = j.song?.name || j.take?.name || name; } catch { return null; }
@@ -40,7 +46,7 @@ export function readPreset(dir) {
 
 /** Preset folders directly under a root (or the root itself if it is one). */
 export function presetsUnder(root) {
-  const self = readPreset(root); if (self && fs.readdirSync(root).some((f) => f.endsWith(".rmtemplate.json"))) return [self];
+  const self = readPreset(root); if (self && fs.readdirSync(root).some((f) => f.endsWith(".rmtemplate.json") || f === "kit.json")) return [self];
   const out = [];
   let ents = []; try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { /* */ }
   for (const e of ents) if (e.isDirectory() && !e.name.startsWith(".")) { const p = readPreset(path.join(root, e.name)); if (p) out.push(p); }
@@ -53,13 +59,13 @@ export function listAll() {
   const list = [];
   for (const p of presetsUnder(PUBLIC_PRESETS)) {
     const base = "/presets/" + encodeURIComponent(path.basename(p.dir)) + "/";
-    list.push({ id: "bundled:" + path.basename(p.dir), name: p.name, source: "bundled", template: base + enc(p.template), cards: p.cards.map((c) => base + enc(c)) });
+    list.push({ id: "bundled:" + path.basename(p.dir), name: p.name, kind: p.kind || "template", source: "bundled", template: p.template ? base + enc(p.template) : "", cards: p.cards.map((c) => base + enc(c)) });
   }
   userRoots().forEach((root, ri) => {
     for (const p of presetsUnder(root)) {
       const rel = path.relative(root, p.dir);
       const base = `/__presets/file/${ri}/` + (rel ? enc(rel) + "/" : "");
-      list.push({ id: "user:" + p.dir, name: p.name, source: p.dir, template: base + enc(p.template), cards: p.cards.map((c) => base + enc(c)) });
+      list.push({ id: "user:" + p.dir, name: p.name, kind: p.kind || "template", source: p.dir, template: p.template ? base + enc(p.template) : "", cards: p.cards.map((c) => base + enc(c)) });
     }
   });
   return list;

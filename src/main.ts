@@ -138,6 +138,7 @@ const isAudio = (f: File) => f.type.startsWith("audio/") || AUDIO_EXT.test(f.nam
 const isImage = (f: File) => f.type.startsWith("image/") || IMAGE_EXT.test(f.name);
 /** Every image ever loaded, by card name — a template loaded later still finds its cards here (any load order). */
 const looseCards = new Map<string, File>();
+let kitLoading = false;
 const remember = (fs: File[]) => { for (const f of fs) if (isImage(f)) looseCards.set(cardKey(f.name), f); };
 let toastT = 0;
 function toast(msg: string, ok = false) {
@@ -154,7 +155,7 @@ async function addFiles(files: FileList | File[]) {
   if (cards.length) { imgs = imgs.filter((f) => !cards.includes(f)); await addCards(cards); }
   // No lyric take yet but this looks like a preset's cards folder (001-word.png …): keep them for the template, not as pictures.
   const cardLike = imgs.filter((f) => /^\d{3}-[^/]+?(_9x16)?\.png$/i.test(f.name));
-  if (!take?.lyrics?.length && !pendingTpl && cardLike.length >= 5) {
+  if (!kitLoading && !take?.lyrics?.length && !pendingTpl && cardLike.length >= 5) {
     imgs = imgs.filter((f) => !cardLike.includes(f));
     const m = `Kept ${cardLike.length} lyric card pictures aside — they go onto the LYRICS lane when you load the template (🎁 Presets or 📥 Import Template).`; status(m); toast(m, true);
   }
@@ -1247,18 +1248,25 @@ const tplInput = $<HTMLInputElement>("tplfile");
 $("import-tpl").onclick = () => { audio.unlock(); pick(tplInput); };
 tplInput.onchange = () => { if (tplInput.files?.length) importTemplateFiles([...tplInput.files]).catch((e) => toast("Import failed: " + ((e as Error)?.message || e))); };
 // ---- Bundled / folder presets: template + cards straight from the dev server, no pickers ----
-interface PresetInfo { id: string; name: string; source: string; template: string; cards: string[] }
+interface PresetInfo { id: string; name: string; kind?: "template" | "kit"; source: string; template: string; cards: string[] }
 let presetList: PresetInfo[] = [];
 async function loadPresetList() {
   for (const u of ["/__presets", "/presets/index.json"]) {
     try { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) continue; const j = await r.json(); if (Array.isArray(j) && j.length) { presetList = j; break; } } catch { /* next */ }
   }
   const sel = $<HTMLSelectElement>("preset-sel");
-  sel.innerHTML = `<option value="">🎁 Presets…</option>` + presetList.map((p, i) => `<option value="${i}">${p.name}${p.source === "bundled" ? "" : " (folder)"}</option>`).join("") + `<option value="refresh">↻ Refresh list</option>`;
+  sel.innerHTML = `<option value="">🎁 Presets…</option>` + presetList.map((p, i) => `<option value="${i}">${p.kind === "kit" ? "🖼 " : ""}${p.name}${p.kind === "kit" ? " (picture kit, any song)" : ""}${p.source === "bundled" ? "" : " (folder)"}</option>`).join("") + `<option value="refresh">↻ Refresh list</option>`;
 }
 async function loadPreset(p: PresetInfo) {
   toast(`Loading preset "${p.name}"…`, true); status(`Loading preset "${p.name}"…`);
   const get = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} for ${decodeURIComponent(u.split("/").pop()!)}`); return new File([await r.blob()], decodeURIComponent(u.split("/").pop()!), { type: r.headers.get("content-type") || "" }); };
+  if (p.kind === "kit") {
+    const fails: string[] = [];
+    const imgs = (await Promise.all(p.cards.map((u) => get(u).catch((e) => { fails.push((e as Error).message); return null; })))).filter(Boolean) as File[];
+    kitLoading = true; try { await addFiles(imgs); } finally { kitLoading = false; }
+    const m = `Loaded the "${p.name}" kit: ${imgs.length} pictures added — they cycle on the beats of whatever song is loaded.` + (fails.length ? ` ${fails.length} failed (${fails[0]}).` : "");
+    status(m); toast(m, !fails.length); return;
+  }
   const files: File[] = [await get(p.template)];
   const fails: string[] = [];
   const cards = await Promise.all(p.cards.map((u) => get(u).catch((e) => { fails.push((e as Error).message); return null; })));
