@@ -155,6 +155,7 @@ button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 .cp-strip-scroll{overflow-x:auto;overflow-y:hidden}.cp-strip{position:relative;height:22px;background:repeating-linear-gradient(90deg,#1e2436 0 9px,#252c42 9px 10px);border-radius:4px}
 .cp-sel{position:absolute;top:0;bottom:0;background:#ff2bd655;border:1px solid #ff2bd6;border-radius:3px}
 .cp-h{position:absolute;top:-2px;width:10px;height:26px;margin-left:-5px;background:#fff;border-radius:3px;cursor:ew-resize;touch-action:none}
+.cp-h.a{margin-left:0}.cp-h.b{margin-left:-10px}
 .cp-zoom{display:flex;gap:2px}.cp-zoom button{padding:2px 4px;font-size:11px}
 #nudge-pop{position:fixed;right:16px;top:70px;width:420px;max-height:70vh;overflow:auto;z-index:9996;background:#11131a;border:1px solid #2c3550;border-radius:12px;box-shadow:0 10px 40px #000c}
 .ng-add-row{display:flex;gap:8px;align-items:center;padding:8px 10px}.ng-add-row select,.ng-row select{background:#232b3d;color:#fff;border:1px solid #2c3550;border-radius:6px;padding:4px}

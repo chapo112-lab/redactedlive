@@ -43,7 +43,7 @@
         <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part · I / O marks</span>
         <button id="export" title="Export MP4 (⌘/Ctrl-E)">Export</button>
         <span class="tpl-pair"><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick the preset .zip, or the .json — Live then asks for the cards folder)">📥 Import Template</button>
-        <button id="export-tpl" class="big-tpl" title="Save this take's cuts, looks and lyric cards as a template for redactedMosh">📤 Export Template</button></span>
+        <button id="export-tpl" class="big-tpl" title="Save this take's cuts, looks and lyric cards as a template for redactedMosh">📤 Export Template</button><button id="send-mosh" class="big-tpl" title="Template + take + your original GIFs, clips and pictures + the song, in one zip for redactedMosh › Open Live project">📦 Send to Mosh</button></span>
         <button id="lyric-lock" class="ghost" hidden>🔒 Lyrics locked</button>
         <span id="lyr-tools" class="lyr-tools" hidden title="Move all lyric cards earlier/later (or Shift-drag the LYRICS lane)"><button id="lyr-m1f" class="ghost">−1f</button><button id="lyr-m10" class="ghost">−10ms</button><span id="lyr-off">Lyrics +0.000 s</span><button id="lyr-p10" class="ghost">+10ms</button><button id="lyr-p1f" class="ghost">+1f</button><button id="lyr-auto" class="ghost">🎯 Auto-align</button></span>
         <input id="tplfile" class="vh" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed,image/*,.png,.jpg,.jpeg,.webp,.json,.rmtemplate.json,application/json,audio/*,.mp3,.wav,.m4a" />
@@ -149,7 +149,7 @@
   <canvas id="exp-end-canvas" width="320" height="180" hidden></canvas>
   <div id="exp-progress" hidden><div class="track"><i id="exp-bar"></i></div></div>
   <div id="exp-label" class="dim small"></div>
-  <div class="row"><button id="exp-cancel" class="ghost" type="button">Close</button><button id="exp-tpl" class="ghost" type="button" title="Cuts + looks as a .rmtemplate.json for redactedMosh">Export Template</button><button id="exp-go" type="button">Export MP4</button></div>
+  <div class="row"><button id="exp-cancel" class="ghost" type="button">Close</button><button id="exp-tpl" class="ghost" type="button" title="Cuts + looks as a .rmtemplate.json for redactedMosh">Export Template</button><button id="exp-mosh" class="ghost" type="button" title="Whole project (media + song) for redactedMosh">Send to Mosh</button><button id="exp-go" type="button">Export MP4</button></div>
 </dialog>
 <script type="module" src="/src/main.ts"></script>
 <div id="motion-pop" hidden><div class="ng-head"><b>〽 Motion Path</b> <span id="mo-mode" class="dim"></span><button class="ghost" id="mo-close">✕</button></div>
