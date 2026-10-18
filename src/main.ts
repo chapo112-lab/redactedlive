@@ -1346,6 +1346,16 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
   if (recording) stopRec();
   remember(files);
   const byName = new Map(looseCards);
+  // Picture slots that name their picture (bundled presets ship those pictures): add them and point the slots at them.
+  const named = tpl.slots.filter((s) => (s.type ?? "picture") === "picture" && s.picName);
+  if (named.length) {
+    const fileBy = new Map(files.filter(isImage).map((f) => [f.name.toLowerCase(), f] as const));
+    const has = new Set(pics.map((p) => (p.name ?? "").toLowerCase()));
+    const add = [...new Set(named.map((s) => s.picName!.toLowerCase()))].filter((n) => !has.has(n)).map((n) => fileBy.get(n)).filter(Boolean) as File[];
+    if (add.length) { kitLoading = true; try { await addFiles(add); } finally { kitLoading = false; } }
+    const idx = new Map(pics.map((p, i) => [(p.name ?? "").toLowerCase(), i] as const));
+    tpl = { ...tpl, slots: tpl.slots.map((s) => (s.picName && idx.has(s.picName.toLowerCase()) ? { ...s, pic: idx.get(s.picName.toLowerCase())! } : s)) };
+  }
   const tk = templateToTake(tpl, { song: songKey, name: `${tpl.take?.name || "Template"} (imported)`, picCount: pics.length, base: lookNow() });
   let found = 0, v916 = 0; const missing: string[] = [];
   for (const l of tk.lyrics ?? []) {
