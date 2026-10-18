@@ -5,7 +5,7 @@ export interface ExportJob {
   W: number; H: number; fps: number; start: number; end: number; // song seconds
   song: AudioBuffer; watermark: boolean; ending: boolean;
   /** Draw the frame for song time t (dt = 1/fps) into the GL canvas. */
-  render(t: number, dt: number): void;
+  render(t: number, dt: number): void | Promise<void>;
   glCanvas: HTMLCanvasElement;
   onProgress(p: number, label: string): void;
   cancelled(): boolean;
@@ -144,7 +144,7 @@ export async function exportMp4(job: ExportJob): Promise<{ blob: Blob; audio: st
   for (let i = 0; i < total; i++) {
     if (job.cancelled()) { venc.close(); return null; }
     if (err) throw err;
-    if (i < frames) { job.render(job.start + i / fps, 1 / fps); cx.drawImage(job.glCanvas, 0, 0, W, H); }
+    if (i < frames) { await job.render(job.start + i / fps, 1 / fps); cx.drawImage(job.glCanvas, 0, 0, W, H); }
     else await drawEndingFrame(cx, W, H, (i - frames + 0.5) / fps);
     if (job.watermark) drawWatermark(cx, W, H);
     const vf = new VideoFrame(comp, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });

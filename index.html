@@ -23,7 +23,7 @@
         <div id="song-name">No song loaded</div>
         <div id="seek-row"><input id="seek" type="range" min="0" max="1000" value="0" /><span id="time">0:00 / 0:00</span></div>
       </div>
-      <button id="load-song">🎵 Load song</button><select id="preset-sel" class="big-tpl" title="Built-in presets (template + lyric cards, no picking). Drop new ones in public/presets/ or ~/redacted-presets"><option value="">🎁 Presets…</option></select>
+      <button id="load-song">🎵 Load song</button><button id="kp-pop" class="ghost" title="Pop-out Live Keypad window (numpad 1–9 = looks, 0 = Burst, + / − = next/prev look, * = next picture, / = quantize, . = record, Enter = play)">⌨ Keypad</button><button id="kp-float-btn" class="ghost" title="Floating keypad inside this window">▣</button><select id="preset-sel" class="big-tpl" title="Built-in presets (template + lyric cards, no picking). Drop new ones in public/presets/ or ~/redacted-presets"><option value="">🎁 Presets…</option></select>
       <button id="hits-on" title="What triggers the visuals">Hits on: Kick</button>
       <button id="aspect" title="Wide / vertical">🖥 16:9</button>
       <label class="vol" title="Volume">🔊<input id="volume" type="range" min="0" max="1" step="0.01" value="1"></label>
@@ -36,7 +36,7 @@
         <button id="rec" title="Record your moves as a take (R)">● REC</button>
         <select id="take-sel" title="Takes for this song"></select>
         <button id="reroll" class="ghost" title="New random variation for this take">🎲 Re-roll</button>
-        <button id="loop" class="ghost" title="Loop the work area">⟲ Loop</button>
+        <button id="loop" class="ghost" title="Loop the work area">⟲ Loop</button><button id="nudge-btn" class="ghost" title="Nudge regions: gentle effects for quiet parts (and quiet-part auto-gain)">〰 Nudge</button>
         <button id="undo" class="ghost" title="Undo (⌘/Ctrl-Z)">↶</button><button id="redo" class="ghost" title="Redo (⇧⌘Z / Ctrl-Y)">↷</button>
         <div id="clock">0:00:00</div>
         <span id="sel-info" hidden></span>
@@ -57,10 +57,12 @@
       <div id="strip-tools">
         <button id="add-pics">＋ Add pictures</button>
         <button id="clear-pics" class="ghost">Clear all</button>
+        <button id="clip-list-btn" class="ghost" title="List view: type, duration and trim for every picture / clip">☰ Clip list</button>
         <a href="#" id="restore-defaults" class="dim small">Restore defaults</a>
         <span id="hold-hint" class="dim">Click a picture to hold it. ⌘/Shift-click a 2nd to swap between two.</span>
       </div>
-      <input id="imgfile" class="vh" type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.zip,application/zip,application/x-zip-compressed,.json" multiple />
+      <input id="imgfile" class="vh" type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.zip,application/zip,application/x-zip-compressed,.json,video/*,.mp4,.mov,.m4v,.webm" multiple />
+      <input id="clipfile" class="vh" type="file" accept="video/*,.mp4,.mov,.m4v,.webm,audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,image/*" multiple />
     </section>
   </main>
 
@@ -122,6 +124,19 @@
 <input id="cardsdir" class="vh" type="file" webkitdirectory multiple />
 <input id="cardsfiles" class="vh" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed,image/*,.png,.jpg,.jpeg,.webp,.json" />
 <div id="toast" hidden></div>
+<div id="nudge-pop" hidden>
+  <div class="cp-head"><b>〰 Nudge regions</b><span style="flex:1"></span><button id="ng-close" class="ghost">✕</button></div>
+  <div class="ng-add-row"><select id="ng-fx"><option>hum</option><option>vibrate</option><option>pulse</option><option selected>breathe</option><option>shimmer</option></select>
+    <label class="small">Intensity <input id="ng-amt" type="range" min="0.1" max="1" step="0.05" value="0.6"></label><button id="ng-add">＋ Add</button></div>
+  <div class="dim small" style="padding:0 10px 6px">Uses the WORK-strip selection, else I→O, else 4 s from the playhead. Saved with the take; used in preview and export.</div>
+  <label class="small" style="padding:0 10px 6px;display:block"><input type="checkbox" id="ng-auto"> Quiet-part auto-gain (soft vocals/pads still move things a little)</label>
+  <div id="ng-list"></div>
+</div>
+<div id="clip-panel" hidden>
+  <div class="cp-head"><b>Clips</b> <span id="cp-count" class="dim small"></span><span style="flex:1"></span><button id="cp-add" class="ghost">＋ Add clips</button><button id="cp-close" class="ghost">✕</button></div>
+  <div class="dim small cp-hint">Drag the handles to trim. Trims are saved per clip and used in playback and export. Stills have no length. 🔍 zooms long clips.</div>
+  <div id="cp-scroll"><div id="cp-spacer"></div></div>
+</div>
 <dialog id="export-dlg">
   <h2>Export video</h2>
   <label>All or part<select id="exp-range"></select></label>

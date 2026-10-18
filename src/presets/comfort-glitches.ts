@@ -71,7 +71,7 @@ const ease = (cur: number, to: number, dt: number, atk: number, rel: number) => 
 
 function makeComfort(id: string, name: string, blurb: string, key: string): Preset {
   return {
-    id, name, blurb, beatZoom: false,
+    id, name, blurb: `${blurb} · Comfort: Gentle`, beatZoom: false,
     create(gl) {
       const P = compile(gl, HEAD + SHADERS[key]!);
       let out: Target, bass = 0, mid = 0, hi = 0, vocal = 0, lfo = 0;
