@@ -11,11 +11,16 @@ import { holoDrift, staticPhantom, neonEcho, hardContrastGhost } from "./ghost-l
 import { colorPeel } from "./color-peel";
 import { electricEdge } from "./electric-edge";
 import { softFlash } from "./soft-flash";
+import { makeCombo } from "./combos";
+import { microChroma, scanBreathe, grainShimmer, edgePeelDrift, vocalSwell } from "./comfort-glitches";
 import { prismRadialStatic, radialShakeWild, staticMeltdown } from "./breakout-looks";
 
 export const PRESETS: Preset[] = [
   ghostPeel, prismRadialStatic, electricEdge, holoDrift, staticPhantom, neonEcho,
   hardContrastGhost, colorPeel, radialShakeWild, staticMeltdown, softFlash,
+  makeCombo("combo-phantom-edge", "Static Phantom + Electric Edge", "Bounces between Static Phantom and Electric Edge on the beat, with both blended underneath.", staticPhantom, electricEdge),
+  makeCombo("combo-holo-ghost", "Holo Drift + Ghost Peel", "Bounces between Holo Drift and Ghost Peel on the beat, with both blended underneath.", holoDrift, ghostPeel),
+  microChroma, scanBreathe, grainShimmer, edgePeelDrift, vocalSwell,
 ];
 
 /** Starred presets: pinned first on the board with a ⭐, ahead of everything else. */
@@ -33,6 +38,13 @@ export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
   "color-peel": { emoji: "🔴", a: "#ff2a2a", b: "#0059ff" },
   "radial-shake-wild": { emoji: "💥", a: "#ff2a2a", b: "#ffb020" },
   "soft-flash": { emoji: "⭐", a: "#ffb3d1", b: "#7fd7ff" },
+  "combo-phantom-edge": { emoji: "📺〰️", a: "#ff8a00", b: "#7fd7ff" },
+  "combo-holo-ghost": { emoji: "🫧👻", a: "#8a5cff", b: "#ff2bd6" },
+  "micro-chroma": { emoji: "🔺", a: "#3a1030", b: "#103a3a" },
+  "scan-breathe": { emoji: "📟", a: "#1a2a3a", b: "#2a4a5a" },
+  "grain-shimmer": { emoji: "✨", a: "#2a2a2a", b: "#5a4a3a" },
+  "edge-peel-drift": { emoji: "🪶", a: "#103a4a", b: "#4a1040" },
+  "vocal-swell": { emoji: "🎙️", a: "#4a2a10", b: "#ffb36b" },
   "static-meltdown": { emoji: "⚡", a: "#c84bff", b: "#ff3d8a" },
 };
 export type { Preset, FrameIn } from "./types";

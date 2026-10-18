@@ -471,6 +471,7 @@ function renderBoard() {
     t.className = "tile" + (STARRED.has(p.id) ? " starred" : "") + (i === presetIdx ? " on" : "") + (votes[p.id] === "keep" ? " kept" : "") + (hidden ? " hidden-tile" : "");
     t.id = "preset-" + p.id; t.title = p.blurb;
     t.style.setProperty("--a", ic.a); t.style.setProperty("--b", ic.b);
+    t.title = `${p.name} — ${p.blurb}`;
     t.innerHTML = `<div class="art"><span>${ic.emoji}</span></div><div class="name">${p.name}</div>
       <div class="votes"><button class="keep" title="Keep">👍</button><button class="hide" title="${hidden ? "Unhide" : "Hide"}">${hidden ? "↩" : "👎"}</button></div>`;
     t.addEventListener("click", () => setPreset(i));
@@ -863,14 +864,35 @@ $("zoom-fit").onclick = () => tl.fit();
 let wmOn = localStorage.getItem("redactedlive.watermark") !== "0";
 let endOn = localStorage.getItem("redactedlive.ending") === "1";
 let exportCancel = false;
-type Range = { a: number; b: number; label: string };
+type Range = { a: number; b: number; label: string; custom?: boolean };
 function exportRanges(): Range[] {
   const r: Range[] = [], f = (x: number) => timecode(x, exportFps);
   if (tl.work) r.push({ a: tl.work.a, b: tl.work.b, label: `Work area  ${f(tl.work.a)} → ${f(tl.work.b)}` });
   const { in: i, out: o } = tl.marks;
   if (i !== null && o !== null && o > i) r.push({ a: i, b: o, label: `In → Out  ${f(i)} → ${f(o)}` });
-  r.push({ a: 0, b: songDur(), label: `Whole song  0:00:00 → ${f(songDur())}` });
+  r.unshift({ a: 0, b: songDur(), label: `Whole song  0:00:00 → ${f(songDur())}` });
+  const ph = Math.max(0, Math.min(songDur() - 1, songNow()));
+  for (const len of [10, 15, 30]) r.push({ a: ph, b: Math.min(songDur(), ph + len), label: `${len} s from the playhead  ${f(ph)} → ${f(Math.min(songDur(), ph + len))}` });
+  const cu = customRange();
+  r.push({ a: cu.a, b: cu.b, label: "Custom… (type From / To below)", custom: true });
   return r;
+}
+/** "m:ss" / "m:ss.s" / seconds → seconds. */
+function parseTime(s: string): number | null {
+  const t = s.trim(); if (!t) return null;
+  const parts = t.split(":").map(Number); if (parts.some((x) => !isFinite(x))) return null;
+  return parts.reduce((acc, x) => acc * 60 + x, 0);
+}
+const fmtIn = (x: number) => `${Math.floor(x / 60)}:${(x % 60).toFixed(2).padStart(5, "0")}`;
+function customRange(): { a: number; b: number } {
+  const ai = document.getElementById("exp-from") as HTMLInputElement | null, bi = document.getElementById("exp-to") as HTMLInputElement | null;
+  const a = parseTime(ai?.value ?? "") ?? 0, b = parseTime(bi?.value ?? "") ?? Math.min(songDur(), a + 15);
+  return { a: Math.max(0, Math.min(a, songDur())), b: Math.max(0, Math.min(b, songDur())) };
+}
+function showRangeInfo() {
+  const rs = exportRanges(), r = rs[+$<HTMLSelectElement>("exp-range").value] ?? rs[0]!;
+  $("exp-custom").hidden = !r.custom;
+  $("exp-len").textContent = r.b > r.a ? `Length ${(r.b - r.a).toFixed(2)} s` : "To must be after From";
 }
 function offlineAudio(prev: number, t: number): AudioFrame {
   const an = analysis!, v = featAt(an.feat, t), h = an.hits;
@@ -924,14 +946,21 @@ async function runExport(range: Range, aspects: boolean[], fps: number) {
     $("exp-go").hidden = false; tl.invalidate(); void keepFps;
   }
 }
-(window as any).__export = (o: { range?: number; aspects?: boolean[]; fps?: number; watermark?: boolean; ending?: boolean }) => {
+(window as any).__export = (o: { from?: number; to?: number; range?: number; aspects?: boolean[]; fps?: number; watermark?: boolean; ending?: boolean }) => {
   if (o.watermark !== undefined) wmOn = o.watermark; if (o.ending !== undefined) endOn = o.ending;
-  return runExport(exportRanges()[o.range ?? 0]!, o.aspects ?? [false], o.fps ?? exportFps);
+  const r = o.from !== undefined && o.to !== undefined ? { a: o.from, b: o.to, label: "custom" } : exportRanges()[o.range ?? 0]!;
+  return runExport(r, o.aspects ?? [false], o.fps ?? exportFps);
 };
 function openExport() {
   if (!analysis) { status("Load a song (and let it finish analyzing) to export."); return; }
   const dlg = $<HTMLDialogElement>("export-dlg"), sel = $<HTMLSelectElement>("exp-range");
-  sel.innerHTML = exportRanges().map((r, i) => `<option value="${i}">${r.label}</option>`).join("");
+  const rs = exportRanges();
+  sel.innerHTML = rs.map((r, i) => `<option value="${i}">${r.label}</option>`).join("");
+  // Default to the most specific part: work area / In→Out if set, else whole song.
+  sel.value = String(rs.length > 5 ? 1 : 0);
+  const fi = $<HTMLInputElement>("exp-from"), ti = $<HTMLInputElement>("exp-to");
+  if (!fi.value) { const a = tl.work?.a ?? tl.marks.in ?? songNow(); fi.value = fmtIn(a); ti.value = fmtIn(Math.min(songDur(), tl.work?.b ?? tl.marks.out ?? a + 15)); }
+  showRangeInfo();
   $<HTMLInputElement>("exp-wm").checked = wmOn; $<HTMLInputElement>("exp-end").checked = endOn;
   $<HTMLSelectElement>("exp-fps").value = String(exportFps);
   $<HTMLSelectElement>("exp-aspect").value = vertical ? "v" : "w";
@@ -942,8 +971,13 @@ $("export").onclick = openExport;
 $<HTMLInputElement>("exp-wm").onchange = (e) => { wmOn = (e.target as HTMLInputElement).checked; localStorage.setItem("redactedlive.watermark", wmOn ? "1" : "0"); };
 $<HTMLInputElement>("exp-end").onchange = (e) => { endOn = (e.target as HTMLInputElement).checked; localStorage.setItem("redactedlive.ending", endOn ? "1" : "0"); };
 $<HTMLSelectElement>("exp-fps").onchange = (e) => { exportFps = +(e.target as HTMLSelectElement).value; localStorage.setItem("redactedlive.fps", String(exportFps)); tl.invalidate(); };
+$<HTMLSelectElement>("exp-range").onchange = showRangeInfo;
+for (const id of ["exp-from", "exp-to"]) $<HTMLInputElement>(id).oninput = showRangeInfo;
+$("exp-from-ph").onclick = () => { $<HTMLInputElement>("exp-from").value = fmtIn(songNow()); showRangeInfo(); };
+$("exp-to-ph").onclick = () => { $<HTMLInputElement>("exp-to").value = fmtIn(songNow()); showRangeInfo(); };
 $("exp-go").onclick = () => {
   const r = exportRanges()[+$<HTMLSelectElement>("exp-range").value]!, a = $<HTMLSelectElement>("exp-aspect").value;
+  if (!(r.b > r.a + 0.05)) { $("exp-label").textContent = "Pick a part that is longer than 0 s (To must be after From)."; return; }
   void runExport(r, a === "both" ? [false, true] : [a === "v"], exportFps);
 };
 $("exp-cancel").onclick = () => { if (exporting) exportCancel = true; else $<HTMLDialogElement>("export-dlg").close(); };
