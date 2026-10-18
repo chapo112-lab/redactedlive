@@ -457,6 +457,7 @@ let showHidden = false;
 function vote(id: string, v: "keep" | "hide") {
   if (votes[id] === v) delete votes[id]; else votes[id] = v;
   localStorage.setItem(VOTES_KEY, JSON.stringify(votes));
+  if (v === "hide") { const p = PRESETS.find((x) => x.id === id); if (p) toast(votes[id] === "hide" ? `Hid "${p.name}". To bring it back: "Show hidden" under the looks, then ↩ on it (or "Reset ratings").` : `"${p.name}" is back.`, true); }
   if (v === "hide" && votes[id] === "hide" && PRESETS[presetIdx]!.id === id) {
     const next = PRESETS.findIndex((p) => votes[p.id] !== "hide"); if (next >= 0) setPreset(next);
   }
@@ -497,8 +498,16 @@ function renderBoard() {
     board.appendChild(tileFor(p, i));
   }
   const link = $("show-hidden");
+  $("reset-ratings").style.display = Object.keys(votes).length ? "" : "none";
   link.textContent = hiddenCount ? (showHidden ? "Hide the hidden ones" : `Show hidden (${hiddenCount})`) : "";
 }
+function resetRatings() {
+  const n = Object.keys(votes).length; if (!n) { toast("No ratings to reset.", true); return; }
+  if (!confirm(`Reset all ${n} look rating(s)? Every hidden look comes back and 👍 marks are cleared.`)) return;
+  votes = {}; localStorage.removeItem(VOTES_KEY); showHidden = false; renderBoard(); toast("Ratings reset — all looks are back.", true);
+}
+$("reset-ratings").addEventListener("click", (e) => { e.preventDefault(); resetRatings(); });
+(window as any).__resetRatings = () => { votes = {}; localStorage.removeItem(VOTES_KEY); renderBoard(); };
 $("show-hidden").addEventListener("click", (e) => { e.preventDefault(); showHidden = !showHidden; renderBoard(); });
 function setFireworks(on: boolean) {
   if (fwOn !== on) rec("bloom", on);
