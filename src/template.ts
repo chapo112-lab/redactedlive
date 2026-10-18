@@ -17,6 +17,8 @@ export interface TplSlot {
   n: number; start: number; end: number; length: number; startBar: string; endBar: string; pic: number; picName?: string;
   /** "picture" (default; open for fill in Mosh) or "lyric" (pre-rendered card, see docs). */
   type?: "picture" | "lyric"; words?: string; card?: string; locked?: boolean; background?: string;
+  /** Send to Mosh only: the original media file inside the project zip. */
+  media?: string;
 }
 export interface TplLook { preset: string; name: string; start: number; end: number; startBar: string }
 export interface TplEffect { type: "burst" | "freeze" | "static" | "bloom" | "cycle" | "mayhem" | "hits"; t: number; bar: string; until?: number; v?: number | string }

@@ -17,6 +17,9 @@ import { Timeline, timecode } from "./timeline";
 import { buildTemplate, templateFileName, parseTemplate, songWarnings, templateToTake, cardKey, card916, TEMPLATE_EXT, type LiveTemplate } from "./template";
 import { saveCard, loadCard } from "./cardstore";
 import { mountClipList, getTrim, setTrim, type ClipItem } from "./clips";
+import { makeZip, type ZipEntry } from "./zip";
+import { decodeGif, gifFrameAt, isGif } from "./gif";
+import { buildProject, projectFileName } from "./moshproject";
 import type { NudgeFx } from "./take";
 import { onsetEnvelope, monoOf, envToB64, envFromB64, findShift } from "./align";
 import { lyricAt, lyricHold, shiftLyrics, stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
@@ -130,7 +133,9 @@ fw.resize(W, H);
 
 // ---------- Pictures (preloaded onto the GPU), hold 1–2 ----------
 type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string; name?: string;
-  kind?: "image" | "gif" | "video" | "audio"; dur?: number; vid?: HTMLVideoElement; key?: string; size?: number };
+  kind?: "image" | "gif" | "video" | "audio"; dur?: number; vid?: HTMLVideoElement; key?: string; size?: number;
+  /** v0.16: decoded animated GIF (frames on the clip clock, trims like video). Absent = still (old behavior). */
+  gif?: { frames: ImageBitmap[]; starts: number[]; i: number; strip?: string } };
 const pics: Pic[] = [];
 let mo: MotionState = { ...MOTION_OFF }, pendingMotion: Partial<MotionState> | null = null, groupIdx = -1, motionDrawn = false;
 let cur: Pic | null = null;
@@ -183,12 +188,30 @@ async function addFiles(files: FileList | File[]) {
     imgs = imgs.filter((f) => !cardLike.includes(f));
     const m = `Kept ${cardLike.length} lyric card pictures aside — they go onto the LYRICS lane when you load the template (🎁 Presets or 📥 Import Template).`; status(m); toast(m, true);
   }
-  for (const f of imgs) { try { const p = await makePic(f, URL.createObjectURL(f)); p.name = f.name; pics.push(p); } catch { /* unreadable image */ } }
+  for (const f of imgs) { try { const p = await makePic(f, URL.createObjectURL(f)); p.name = f.name; if (/\.gif$/i.test(f.name) || f.type === "image/gif") await animateGif(p, f); pics.push(p); } catch { /* unreadable image */ } }
   if (!cur && pics.length) cur = pics[0]!;
   if (songs[0]) await startFile(songs[0]);
   refreshSprites();
   renderThumbs();
 }
+/** v0.16: turn a GIF picture into an animated clip. Any failure (or a 1-frame GIF) keeps today's still. */
+async function animateGif(p: Pic, f: File) {
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer()); if (!isGif(bytes)) return;
+    const head = decodeGif(bytes, 1), cap = Math.max(2, Math.min(400, Math.floor(60e6 / Math.max(1, head.w * head.h))));
+    const g = decodeGif(bytes, cap); if (g.frames.length < 2 || !(g.dur > 0)) return;
+    const k = Math.min(1, 1024 / Math.max(g.w, g.h)), rw = Math.max(1, Math.round(g.w * k)), rh = Math.max(1, Math.round(g.h * k));
+    const frames: ImageBitmap[] = []; const starts: number[] = []; let t = 0;
+    for (const fr of g.frames) { frames.push(await createImageBitmap(new ImageData(fr.rgba, g.w, g.h), { resizeWidth: rw, resizeHeight: rh })); starts.push(t); t += fr.delay; }
+    p.gif = { frames, starts, i: -1 }; p.kind = "gif"; p.dur = g.dur; p.key = clipKey(f); p.size = f.size; p.w = rw; p.h = rh;
+  } catch { delete p.gif; /* keep the still */ }
+}
+/** Upload the GIF frame for song time t (looping inside the trim, same as video clips). */
+function syncGif(p: Pic, t: number) {
+  const g = p.gif!, i = gifFrameAt(g.starts, clipTime(p, t)); if (i === g.i) return;
+  g.i = i; gl.bindTexture(gl.TEXTURE_2D, p.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, g.frames[i]!);
+}
+(window as any).__gifFrame = () => (cur?.gif ? cur.gif.i : -1);
 // ---- Clips (v0.13): video pictures with per-clip trims, audio clips listed for trimming ----
 const VIDEO_EXT = /\.(mp4|mov|m4v|webm)$/i;
 const isVideo = (f: File) => f.type.startsWith("video/") || VIDEO_EXT.test(f.name);
@@ -230,7 +253,15 @@ async function addClipsThen(files: File[]) {
 }
 let fromClipBtn = false;
 function clipItems(): ClipItem[] {
-  return [...pics, ...audioClips].map((p) => ({ name: p.name || (p.def ? p.def.split("/").pop()! : "picture"), kind: p.kind ?? (/\.gif$/i.test(p.name || p.def || "") ? "gif" : "image"), dur: p.dur, url: p.url, key: p.key ?? (p.name || p.def || p.url) }));
+  return [...pics, ...audioClips].map((p) => ({ name: p.name || (p.def ? p.def.split("/").pop()! : "picture"), kind: p.kind ?? (/\.gif$/i.test(p.name || p.def || "") ? "gif" : "image"), dur: p.dur, frames: p.gif?.frames.length, url: p.url, key: p.key ?? (p.name || p.def || p.url) }));
+}
+/** v0.16: filmstrip image for a GIF row (frames side by side). */
+function gifStrip(it: ClipItem): string | undefined {
+  const p = pics.find((x) => x.key === it.key); if (!p?.gif) return undefined;
+  if (p.gif.strip) return p.gif.strip;
+  const n = Math.min(24, p.gif.frames.length), fh = 40, fw = Math.max(8, Math.round((fh * p.w) / p.h)), c = document.createElement("canvas"); c.width = n * fw; c.height = fh;
+  const x = c.getContext("2d")!; for (let k = 0; k < n; k++) x.drawImage(p.gif.frames[Math.floor((k * p.gif.frames.length) / n)]!, k * fw, 0, fw, fh);
+  return (p.gif.strip = c.toDataURL("image/jpeg", 0.6));
 }
 async function clipThumb(it: ClipItem): Promise<string | undefined> {
   if (it.kind !== "video") return it.url || undefined;
@@ -332,7 +363,9 @@ async function startMic() {
   try { status("🎤 " + (await audio.useMic())); $("mic").classList.add("on"); $("song-name").textContent = "🎤 Live mic"; }
   catch (e) { status("Mic blocked: " + (e as Error).message + ". Load a song instead."); }
 }
+let songFile: File | null = null;
 async function startFile(f: File) {
+  songFile = f;
   status("Loading " + f.name + "…");
   try {
     await audio.useFile(f);
@@ -522,6 +555,7 @@ function renderFrame(nowMs: number) {
       if (!offline) syncClip(pic, songT >= 0 ? songT : (nowMs - t0) / 1000);
       gl.bindTexture(gl.TEXTURE_2D, pic.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, pic.vid);
     }
+    if (pic.gif) syncGif(pic, songT >= 0 ? songT : (nowMs - t0) / 1000);
     srcTex = pic.t; sw = pic.w; sh = pic.h;
   }
   { const pl = (window as any).__picLog as any[] | undefined; if (pl) pl.push({ t: songT, off: !!offline, pic: cur ? pics.indexOf(cur) : -1, fw: fwOn, cam: camOn }); }
@@ -760,6 +794,7 @@ const imgCache = new Map<string, HTMLImageElement>();
 function picSource(p: Pic | null): [CanvasImageSource | null, number, number] {
   if (!p) return [null, 0, 0];
   if (p.vid) return [p.vid, p.vid.videoWidth, p.vid.videoHeight];
+  if (p.gif) { const f = p.gif.frames[Math.max(0, p.gif.i)]!; return [f, f.width, f.height]; }
   let i = imgCache.get(p.url); if (!i) { i = new Image(); i.src = p.url; imgCache.set(p.url, i); if (imgCache.size > 300) imgCache.delete(imgCache.keys().next().value!); }
   return i.complete && i.naturalWidth ? [i, i.naturalWidth, i.naturalHeight] : [null, 0, 0];
 }
@@ -849,7 +884,7 @@ $("ng-close").onclick = () => ($("nudge-pop").hidden = true);
 $<HTMLInputElement>("ng-auto").checked = autoGain;
 $<HTMLInputElement>("ng-auto").onchange = (e) => { autoGain = (e.target as HTMLInputElement).checked; localStorage.setItem("redactedlive.autogain", autoGain ? "1" : "0"); };
 (window as any).__nudge = { add: addNudge, list: () => take?.nudges ?? [], setAutoGain: (v: boolean) => { autoGain = v; } };
-$("clip-list-btn").onclick = () => { const p = $("clip-panel"); p.hidden = !p.hidden; if (!p.hidden) { clipList ??= mountClipList({ items: clipItems, thumb: clipThumb, onTrim: (it, t) => toast(`Trimmed ${it.name}: ${t.a.toFixed(1)}–${t.b.toFixed(1)} s`, true) }); clipList.refresh(); } };
+$("clip-list-btn").onclick = () => { const p = $("clip-panel"); p.hidden = !p.hidden; if (!p.hidden) { clipList ??= mountClipList({ items: clipItems, thumb: clipThumb, strip: gifStrip, onTrim: (it, t) => toast(`Trimmed ${it.name}: ${t.a.toFixed(1)}–${t.b.toFixed(1)} s`, true) }); clipList.refresh(); } };
 $("cp-close").onclick = () => ($("clip-panel").hidden = true);
 const clipInput = $<HTMLInputElement>("clipfile");
 $("cp-add").onclick = () => { clipInput.value = ""; clipInput.click(); };
@@ -1339,6 +1374,37 @@ function exportTemplate() {
   status(`Template saved: ${tpl.slots.length} slots, ${tpl.looks.length} looks → open redactedMosh › Timeline › More › Import Live template`);
 }
 $("export-tpl").onclick = exportTemplate;
+// =====================================================================
+// Send to Mosh (v0.16): template + take + ORIGINAL media (with trims) + song in one zip
+// =====================================================================
+async function blobOf(url: string): Promise<Uint8Array | null> { try { const r = await fetch(url); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; } catch { return null; } }
+async function buildMoshZip(): Promise<{ name: string; bytes: Uint8Array<ArrayBuffer>; slots: number; media: number; song: boolean } | null> {
+  if (!analysis || !take) return null;
+  const template = currentTemplate()!;
+  const media = pics.map((p, i) => ({ name: p.name ?? p.def?.split("/").pop() ?? `picture-${i + 1}.png`, kind: p.kind, w: p.w, h: p.h, dur: p.dur,
+    trim: (p.kind === "video" || p.gif) && p.key ? getTrim(p.key, p.dur || 0) : undefined }));
+  const cardNames = template.slots.filter((s) => s.type === "lyric" && s.card).map((s) => s.card!.split(/[\\/]/).pop()!).filter((c, i, l) => l.indexOf(c) === i);
+  const proj = buildProject({ template, take, media, cards: cardNames, appVersion: __APP_VERSION__, song: songFile ? { name: songFile.name, file: songFile.name } : undefined });
+  const enc = new TextEncoder(), entries: ZipEntry[] = [{ name: "project.json", data: enc.encode(JSON.stringify(proj, null, 1)) }];
+  for (const m of proj.media) { const p = pics[m.i]!; const d = await blobOf(p.url || (p.def ? "/sprites/" + p.def : "")); if (d) entries.push({ name: m.file, data: d }); }
+  for (const [k, c] of proj.cards.entries()) { const b = looseCards.get(cardKey(cardNames[k]!)) ?? await loadCard(songKey, cardNames[k]!); if (b) entries.push({ name: c, data: new Uint8Array(await b.arrayBuffer()) }); }
+  if (songFile && proj.song.file) entries.push({ name: proj.song.file, data: new Uint8Array(await songFile.arrayBuffer()) });
+  return { name: projectFileName(songKey, take.name), bytes: makeZip(entries), slots: template.slots.length, media: proj.media.length, song: !!songFile };
+}
+(window as any).__moshZip = buildMoshZip;
+async function sendToMosh() {
+  if (!analysis) { status("Load a song (and let it finish analyzing) first."); return; }
+  if (!take) { status("Record a take first (press R), then Send to Mosh."); return; }
+  status("Packing the project for redactedMosh…");
+  const z = (await buildMoshZip())!;
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([z.bytes], { type: "application/zip" })); a.download = z.name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+  const m = `Sent to Mosh: ${z.name} (${z.slots} cuts, ${z.media} media${z.song ? ", song" : ", no song file: demo songs aren't packed"}, ${(z.bytes.length / 1048576).toFixed(1)} MB) → redactedMosh › Timeline › More › Open Live project`;
+  status(m); toast(m, true);
+}
+$("send-mosh").onclick = () => void sendToMosh();
+$("exp-mosh").onclick = () => void sendToMosh();
+
 $("exp-tpl").onclick = exportTemplate;
 
 // =====================================================================

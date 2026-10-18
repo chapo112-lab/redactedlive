@@ -1,5 +1,5 @@
 /** Clip list (v0.13): virtualized list of pictures/clips with type, duration and per-clip trim handles. */
-export interface ClipItem { name: string; kind: "image" | "gif" | "video" | "audio"; dur?: number; url: string; key: string; thumb?: string }
+export interface ClipItem { name: string; kind: "image" | "gif" | "video" | "audio"; dur?: number; url: string; key: string; thumb?: string; frames?: number }
 export interface Trim { a: number; b: number }
 const TRIM_KEY = "redactedlive.trims";
 let trims: Record<string, Trim> = {};
@@ -10,7 +10,7 @@ const ICON = { image: "🖼", gif: "🎞", video: "🎬", audio: "🎵" };
 const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 const ROW = 68;
 
-export function mountClipList(opts: { items: () => ClipItem[]; thumb: (it: ClipItem) => Promise<string | undefined>; onTrim?: (it: ClipItem, t: Trim) => void }) {
+export function mountClipList(opts: { items: () => ClipItem[]; thumb: (it: ClipItem) => Promise<string | undefined>; strip?: (it: ClipItem) => string | undefined; onTrim?: (it: ClipItem, t: Trim) => void }) {
   const scroll = document.getElementById("cp-scroll")!, spacer = document.getElementById("cp-spacer")!;
   const zoom: Record<string, number> = {};
   const thumbs = new Map<string, string>(); const pendingThumb = new Set<string>();
@@ -27,10 +27,11 @@ export function mountClipList(opts: { items: () => ClipItem[]; thumb: (it: ClipI
       if (have.has(String(i))) continue;
       const it = items[i]!, row = document.createElement("div"); row.className = "cp-row"; row.dataset.i = String(i); row.dataset.k = it.key; row.style.top = i * ROW + "px";
       const th = thumbs.get(it.key);
-      const timed = it.dur !== undefined && (it.kind === "video" || it.kind === "audio");
+      const timed = it.dur !== undefined && (it.kind === "video" || it.kind === "audio" || it.kind === "gif");
+      const film = timed && it.kind === "gif" ? opts.strip?.(it) : undefined;
       row.innerHTML = `<div class="cp-th">${th ? `<img src="${th}" loading="lazy">` : `<span>${ICON[it.kind]}</span>`}</div>
-        <div class="cp-meta"><div class="cp-name" title="${it.name}">${ICON[it.kind]} ${it.name}</div><div class="dim small">${it.kind.toUpperCase()} · ${timed ? fmt(it.dur!) : it.kind === "gif" ? "GIF (shown as a still)" : "still"} <span class="cp-trim"></span></div></div>
-        <div class="cp-strip-wrap">${timed ? `<div class="cp-rel" style="width:${Math.max(4, (it.dur! / maxDur) * 100)}%"></div><div class="cp-strip-scroll"><div class="cp-strip"><div class="cp-sel"></div><i class="cp-h a"></i><i class="cp-h b"></i></div></div>` : ""}</div>
+        <div class="cp-meta"><div class="cp-name" title="${it.name}">${ICON[it.kind]} ${it.name}</div><div class="dim small">${it.kind.toUpperCase()} · ${timed ? fmt(it.dur!) + (it.frames ? ` · ${it.frames} frames` : "") : it.kind === "gif" ? "GIF (shown as a still)" : "still"} <span class="cp-trim"></span></div></div>
+        <div class="cp-strip-wrap">${timed ? `<div class="cp-rel" style="width:${Math.max(4, (it.dur! / maxDur) * 100)}%"></div><div class="cp-strip-scroll"><div class="cp-strip"${film ? ` style="background:url(${film}) no-repeat;background-size:100% 100%"` : ""}><div class="cp-sel"></div><i class="cp-h a"></i><i class="cp-h b"></i></div></div>` : ""}</div>
         ${timed ? `<div class="cp-zoom"><button class="ghost zi" title="Zoom in">🔍+</button><button class="ghost zo" title="Zoom out">−</button></div>` : ""}`;
       spacer.appendChild(row);
       if (timed) wireStrip(row, it);
