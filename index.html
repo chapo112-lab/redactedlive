@@ -11,7 +11,7 @@
 <div id="app">
   <main id="left">
     <section id="stage">
-      <div id="phone"><canvas id="gl"></canvas></div>
+      <div id="phone"><canvas id="gl"></canvas><canvas id="heart-ov"></canvas></div>
       <div id="drop-hint">Drag pictures or a song here</div>
       <div id="hud"><span id="fps">— fps</span><span id="beatdot"></span><span id="frozen" hidden>❄ frozen</span></div>
     </section>
@@ -23,7 +23,7 @@
         <div id="song-name">No song loaded</div>
         <div id="seek-row"><input id="seek" type="range" min="0" max="1000" value="0" /><span id="time">0:00 / 0:00</span></div>
       </div>
-      <button id="load-song">🎵 Load song</button><button id="kp-pop" class="ghost" title="Pop-out Live Keypad window (numpad 1–9 = looks, 0 = Burst, + / − = next/prev look, * = next picture, / = quantize, . = record, Enter = play)">⌨ Keypad</button><button id="kp-float-btn" class="ghost" title="Floating keypad inside this window">▣</button><select id="preset-sel" class="big-tpl" title="Built-in presets (template + lyric cards, no picking). Drop new ones in public/presets/ or ~/redacted-presets"><option value="">🎁 Presets…</option></select>
+      <button id="load-song">🎵 Load song</button><button id="kp-pop" class="ghost" title="Pop-out Live Keypad window (numpad 1–9 = looks, 0 = Burst, + / − = next/prev look, * = next picture, / = quantize, . = record, Enter = play)">⌨ Keypad</button><button id="kp-float-btn" class="ghost" title="Floating keypad inside this window">▣</button><button id="heart-btn" class="ghost" title="REDACTED heart burst (H · keypad ♥)">♥</button><button id="moment-btn" class="ghost" title="Save that moment: export the last few seconds you just performed as an MP4 (N · keypad 💾)">💾 Moment</button><select id="moment-len" title="Save-moment length"><option value="10">10 s</option><option value="15" selected>15 s</option><option value="30">30 s</option></select><select id="preset-sel" class="big-tpl" title="Built-in presets (template + lyric cards, no picking). Drop new ones in public/presets/ or ~/redacted-presets"><option value="">🎁 Presets…</option></select>
       <button id="hits-on" title="What triggers the visuals">Hits on: Kick</button>
       <button id="aspect" title="Wide / vertical">🖥 16:9</button>
       <label class="vol" title="Volume">🔊<input id="volume" type="range" min="0" max="1" step="0.01" value="1"></label>
@@ -145,7 +145,7 @@
   <label>Shape<select id="exp-aspect"><option value="w">16:9 wide</option><option value="v">9:16 vertical</option><option value="both">Both</option></select></label>
   <label>Frame rate<select id="exp-fps"><option value="30">30 fps (smaller files)</option><option value="60">60 fps</option></select></label>
   <label class="chk"><input type="checkbox" id="exp-wm"> Watermark (cat logo, bottom-left)</label>
-  <label class="chk"><input type="checkbox" id="exp-end"> Add ending (CHAPO hearts burst, 3.6 s) <button id="exp-preview" class="ghost" type="button">Preview</button></label>
+  <label class="chk"><input type="checkbox" id="exp-end"> Add ending (REDACTED heart burst, 3.6 s) <button id="exp-preview" class="ghost" type="button">Preview</button></label>
   <canvas id="exp-end-canvas" width="320" height="180" hidden></canvas>
   <div id="exp-progress" hidden><div class="track"><i id="exp-bar"></i></div></div>
   <div id="exp-label" class="dim small"></div>

@@ -26,15 +26,16 @@ button .nm{display:block;margin-top:8px;font-size:11px;line-height:1.15}
 <button data-cmd="stop"><kbd></kbd><span class="nm">■ Stop</span></button>
 <button data-cmd="quantize" id="b-q"><kbd>/</kbd><span class="nm">Quantize</span></button>
 </div>
+<div class="row" style="grid-template-columns:1fr 1fr"><button data-cmd="heart"><kbd>H</kbd><span class="nm">♥ REDACTED heart burst</span></button><button data-cmd="moment"><kbd>N</kbd><span class="nm">💾 Save that moment</span></button></div>
 <div class="row" style="grid-template-columns:1fr"><button data-cmd="full"><kbd>F</kbd><span class="nm">⛶ Fullscreen (main window)</span></button></div>
-<div class="legend">Numpad or number row: <b>1–9</b> looks · <b>0</b> Burst · <b>+ / −</b> next / prev look · <b>*</b> next picture · <b>/</b> quantize (on = change on the next beat) · <b>.</b> record · <b>Enter</b> play. Keys work in this window and in the main window, also while it is fullscreen. From a pop-out window the browser may refuse fullscreen — press <b>F</b> in the main window instead.</div>
+<div class="legend">Numpad or number row: <b>1–9</b> looks · <b>0</b> Burst · <b>+ / −</b> next / prev look · <b>*</b> next picture · <b>/</b> quantize (on = change on the next beat) · <b>.</b> record · <b>Enter</b> play · <b>H</b> REDACTED heart burst · <b>N</b> save the last 10/15/30 s as an MP4. Keys work in this window and in the main window, also while it is fullscreen. From a pop-out window the browser may refuse fullscreen — press <b>F</b> in the main window instead.</div>
 <script>
 const ch = new BroadcastChannel("redactedlive-keypad");
 const st = document.getElementById("st"), slots = document.getElementById("slots");
 for (let n = 1; n <= 9; n++) { const b = document.createElement("button"); b.dataset.slot = n; b.innerHTML = `<kbd>${n}</kbd><span class="nm">—</span>`; slots.appendChild(b); }
 document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.slot) ch.postMessage({ type: "slot", n: +b.dataset.slot }); else if (b.dataset.cmd) ch.postMessage({ type: "cmd", cmd: b.dataset.cmd }); });
-const map = { Numpad0: "burst", Digit0: "burst", NumpadAdd: "nextLook", NumpadSubtract: "prevLook", NumpadMultiply: "nextPic", NumpadDivide: "quantize", NumpadDecimal: "rec", NumpadEnter: "play", KeyF: "full", Space: "burst" };
+const map = { Numpad0: "burst", Digit0: "burst", NumpadAdd: "nextLook", NumpadSubtract: "prevLook", NumpadMultiply: "nextPic", NumpadDivide: "quantize", NumpadDecimal: "rec", NumpadEnter: "play", KeyF: "full", Space: "burst", KeyH: "heart", KeyN: "moment" };
 document.addEventListener("keydown", (e) => { const m = e.code.match(/^(?:Numpad|Digit)([1-9])$/);
   if (m) { ch.postMessage({ type: "slot", n: +m[1] }); e.preventDefault(); return; }
   if (map[e.code]) { ch.postMessage({ type: "cmd", cmd: map[e.code] }); e.preventDefault(); } });

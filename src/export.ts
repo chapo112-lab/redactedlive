@@ -7,13 +7,15 @@ export interface ExportJob {
   /** Draw the frame for song time t (dt = 1/fps) into the GL canvas. */
   render(t: number, dt: number): void | Promise<void>;
   glCanvas: HTMLCanvasElement;
+  /** Optional 2D overlay drawn over each song frame (REDACTED heart burst). */
+  overlay?: (c: CanvasRenderingContext2D, W: number, H: number, t: number) => void;
   onProgress(p: number, label: string): void;
   cancelled(): boolean;
 }
 /** Length of the built-in fallback ending (used only if the hearts-burst clip can't load). */
 const FALLBACK_ENDING = 3;
 let endVid: HTMLVideoElement | null = null;
-/** Kevin's CHAPO hearts-burst clip (public/brand/ending-heartburst.mp4, 3.6 s). */
+/** Kevin's REDACTED heart burst clip (public/brand/ending-heartburst.mp4, 3.6 s). */
 async function loadEndVideo(): Promise<HTMLVideoElement | null> {
   if (endVid) return endVid;
   const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = "/brand/ending-heartburst.mp4";
@@ -61,7 +63,7 @@ function heart(c: CanvasRenderingContext2D, x: number, y: number, r: number) {
   c.bezierCurveTo(x + r * 0.45, y - r * 1.15, x + r * 1.1, y - r * 0.45, x, y + r * 0.35);
   c.closePath(); c.fill();
 }
-/** Fallback ending (drawn) if the clip is missing: the redacted neon CHAPO pops in and hearts burst out. Deterministic. */
+/** Fallback ending (drawn) if the clip is missing: the REDACTED neon cat pops in and hearts burst out. Deterministic. */
 export function drawEnding(c: CanvasRenderingContext2D, W: number, H: number, t: number) {
   const S = Math.min(W, H), cx = W / 2, cy = H / 2;
   c.fillStyle = "#07050c"; c.fillRect(0, 0, W, H);
@@ -144,7 +146,7 @@ export async function exportMp4(job: ExportJob): Promise<{ blob: Blob; audio: st
   for (let i = 0; i < total; i++) {
     if (job.cancelled()) { venc.close(); return null; }
     if (err) throw err;
-    if (i < frames) { await job.render(job.start + i / fps, 1 / fps); cx.drawImage(job.glCanvas, 0, 0, W, H); }
+    if (i < frames) { await job.render(job.start + i / fps, 1 / fps); cx.drawImage(job.glCanvas, 0, 0, W, H); job.overlay?.(cx, W, H, job.start + i / fps); }
     else await drawEndingFrame(cx, W, H, (i - frames + 0.5) / fps);
     if (job.watermark) drawWatermark(cx, W, H);
     const vf = new VideoFrame(comp, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
