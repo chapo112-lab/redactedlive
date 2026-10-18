@@ -168,3 +168,9 @@ button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 #motion-pop{position:fixed;right:16px;top:70px;width:440px;z-index:9996;background:#11131a;border:1px solid #2c3550;border-radius:12px;box-shadow:0 10px 40px #000c;padding-bottom:8px}
 #motion-pop[hidden]{display:none!important}
 #motion-btn.on{border-color:#ff2bd6;color:#ff2bd6}
+
+/* v0.17: Motion popup rows wrap instead of squeezing */
+#motion-pop { min-width: 440px; }
+#motion-pop .ng-row { flex-wrap: wrap; gap: 6px; }
+#motion-pop .ng-row > * { flex: 0 0 auto; }
+#motion-pop .dim.ng-row { display: block; }
