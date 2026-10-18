@@ -15,7 +15,7 @@ export const COMB_OFF: CombState = { on: false, dir: "horizontal", mask: "outlin
 export const COMB_DIRS: CombDir[] = ["horizontal", "vertical", "inward", "outward", "radial", "spiral"];
 export const COMB_MASKS: CombMask[] = ["shape", "outline", "peel-line", "peel"];
 export const MIN_KICK_GAP = 0.36;
-export const PEEL_COLORS: [number, number, number][] = [[255, 60, 170], [60, 230, 255], [255, 220, 60]];
+export const PEEL_COLORS: [number, number, number][] = [[170, 110, 255], [240, 240, 255], [255, 210, 70]];
 
 const hash = (n: number) => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
 /** Jagged wave: sawtooth mixed with per-line noise, -1..1. */
@@ -58,7 +58,7 @@ export function applyComb(px: Uint8ClampedArray, W: number, H: number, st: CombS
     const step = Math.max(2, Math.round(S * 0.018)), dx = Math.cos(peelDir), dy = Math.sin(peelDir);
     const peel = new Uint8Array(W * H), lead = new Uint8Array(W * H);
     const base = px.slice();
-    for (let k = PEEL_COLORS.length; k >= 1; k--) {
+    for (let k = 1; k <= PEEL_COLORS.length; k++) {
       const ox = Math.round(dx * step * k), oy = Math.round(dy * step * k), [r, g, b] = PEEL_COLORS[k - 1]!;
       for (let y = 0; y < H; y++) { const sy = y - oy; if (sy < 0 || sy >= H) continue; for (let x = 0; x < W; x++) { const sx = x - ox; if (sx < 0 || sx >= W) continue;
         const sa = alpha[sy * W + sx]!; const i = y * W + x; if (sa < 24 || alpha[i]! > 24) continue;
