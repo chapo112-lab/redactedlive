@@ -93,8 +93,11 @@ let packs: Record<string, HTMLImageElement[]> = {};
 let spriteSource = "grokbot-static";
 let words: HTMLCanvasElement[] = [];
 const cardCache = new Map<string, HTMLImageElement | HTMLCanvasElement>();
-/** User pictures, refit to the Grok Bot Static card at load time (cached per picture). */
+/** User pictures, refit to the Grok Bot Static card at load time (cached per picture).
+ * v0.17.4: only while Bloom is on. Decoding every photo for a mode that isn't showing
+ * was a long task on the playback thread, so picture cuts landed late. */
 function userSprites(onlyMine = false) {
+  if (!fwOn) return [];
   return pics.filter((p) => !onlyMine || !p.def).map((p) => {
     const c = cardCache.get(p.url); if (c) return c;
     const im = new Image(); im.src = p.url;
@@ -136,22 +139,37 @@ fw.resize(W, H);
 // ---------- Pictures (preloaded onto the GPU), hold 1–2 ----------
 type Pic = { t: WebGLTexture; w: number; h: number; url: string; def?: string; name?: string;
   kind?: "image" | "gif" | "video" | "audio"; dur?: number; vid?: HTMLVideoElement; key?: string; size?: number;
+  /** Tiny JPEG for the strip. The full blob stays out of <img> so Chrome doesn't re-decode it all session. */
+  thumb?: string;
+  /** Sampled once in a 2×2 pass so the first real cut doesn't pay the GPU upload. */
+  warmed?: boolean;
   /** v0.16: decoded animated GIF (frames on the clip clock, trims like video). Absent = still (old behavior). */
-  gif?: { frames: ImageBitmap[]; starts: number[]; i: number; strip?: string };
+  gif?: { frames: ImageBitmap[]; starts: number[]; i: number; strip?: string; tex?: (WebGLTexture | null)[] };
   /** v0.17.2: a GIF that looked animated but could not be decoded (shown as a still, badge in the clip list). */
   gifFail?: string };
 const pics: Pic[] = [];
+/** Pictures whose GPU upload still needs a tiny sample, soonest first when marked urgent. */
+const warmQ: Pic[] = [];
 let mo: MotionState = { ...MOTION_OFF }, pendingMotion: Partial<MotionState> | null = null, groupIdx = -1, motionDrawn = false;
 let cur: Pic | null = null;
 let held: Pic[] = [];
+function thumbOf(src: CanvasImageSource, w: number, h: number): string {
+  const side = 96, k = side / Math.max(w, h, 1);
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.getContext("2d")!.drawImage(src, 0, 0, c.width, c.height);
+  try { return c.toDataURL("image/jpeg", 0.62); } catch { return ""; }
+}
 async function makePic(src: Blob | HTMLCanvasElement, url: string): Promise<Pic> {
   const bmp = src instanceof Blob ? await createImageBitmap(src) : src;
   const max = 2048, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  let up: TexImageSource = bmp;
-  if (k < 1) { const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height); up = c; }
+  let up: CanvasImageSource = bmp, w = bmp.width, h = bmp.height;
+  if (k < 1) { const c = document.createElement("canvas"); w = c.width = Math.round(bmp.width * k); h = c.height = Math.round(bmp.height * k); c.getContext("2d")!.drawImage(bmp, 0, 0, w, h); up = c; }
   const t = tex(gl);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, up);
-  return { t, w: (up as HTMLCanvasElement).width, h: (up as HTMLCanvasElement).height, url };
+  const p: Pic = { t, w, h, url, thumb: thumbOf(up, w, h) };
+  wantWarm(p);
+  return p;
 }
 function placeholder() {
   const c = document.createElement("canvas"); c.width = 1280; c.height = 720;
@@ -253,10 +271,32 @@ function markGifFail(p: Pic, f: File, why: string) {
   delete p.gif; p.kind = "gif"; p.gifFail = why; p.key ??= clipKey(f); p.size = f.size;
   const m = `⚠ ${f.name}: couldn't animate this GIF (${why}). It plays as a still.`; status(m); toast(m);
 }
-/** Upload the GIF frame for song time t (looping inside the trim, same as video clips). */
+/** One GPU texture per decoded frame, uploaded once. The cut frame binds; it does not re-upload. */
+function ensureGifTex(p: Pic, i: number): WebGLTexture {
+  const g = p.gif!;
+  if (!g.tex) g.tex = g.frames.map(() => null);
+  const have = g.tex[i]; if (have) return have;
+  const t = tex(gl);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, g.frames[i]!);
+  g.tex[i] = t; return t;
+}
+/** Point the clip at the frame for song time t. Upload only if that frame isn't on the GPU yet. */
 function syncGif(p: Pic, t: number) {
-  const g = p.gif!, i = gifFrameAt(g.starts, clipTime(p, t)); if (i === g.i) return;
-  g.i = i; gl.bindTexture(gl.TEXTURE_2D, p.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, g.frames[i]!);
+  const g = p.gif!, i = gifFrameAt(g.starts, clipTime(p, t));
+  g.i = i; if (!g.tex?.[i]) ensureGifTex(p, i);
+}
+/** Upload the frame on screen and the next one. One upload per call, off the draw.
+ * Older frames are dropped so a long clip doesn't fill GPU memory. */
+function prefetchGif(p: Pic | null) {
+  const g = p?.gif; if (!g || g.frames.length < 2) return;
+  const n = g.frames.length, i0 = g.i < 0 ? 0 : g.i, next = (i0 + 1) % n;
+  if (!g.tex?.[i0]) { ensureGifTex(p!, i0); return; }
+  if (!g.tex[next]) ensureGifTex(p!, next);
+  if (!g.tex) return;
+  for (let j = 0; j < n; j++) {
+    const ahead = (j - i0 + n) % n;
+    if (ahead > 2 && g.tex[j]) { gl.deleteTexture(g.tex[j]!); g.tex[j] = null; }
+  }
 }
 (window as any).__gifFrame = () => (cur?.gif ? cur.gif.i : -1);
 // ---- Clips (v0.13): video pictures with per-clip trims, audio clips listed for trimming ----
@@ -328,7 +368,7 @@ function renderThumbs() {
   pics.forEach((p, i) => {
     const d = document.createElement("div");
     d.className = "thumb" + (p === cur ? " cur" : "") + (held.includes(p) ? " held" : "");
-    d.innerHTML = `<img src="${p.url}" title="Click: hold this one · ⌘/Shift-click: hold two" />${held.includes(p) ? '<span class="pin">📌</span>' : ""}<button class="x" title="Remove">✕</button>`;
+    d.innerHTML = `<img src="${p.thumb || p.url}" title="Click: hold this one · ⌘/Shift-click: hold two" />${held.includes(p) ? '<span class="pin">📌</span>' : ""}<button class="x" title="Remove">✕</button>`;
     d.querySelector("img")!.addEventListener("click", (e) => holdClick(p, e.metaKey || e.shiftKey || e.ctrlKey));
     d.querySelector(".x")!.addEventListener("click", () => removePic(p));
     d.dataset.i = String(i);
@@ -349,6 +389,8 @@ function removePic(p: Pic) {
   if (p.def) { removedDefaults.add(p.def); saveRemoved(); }
   pics.splice(i, 1); held = held.filter((x) => x !== p);
   if (cur === p) cur = pics[Math.min(i, pics.length - 1)] ?? null;
+  const qi = warmQ.indexOf(p); if (qi >= 0) warmQ.splice(qi, 1);
+  if (p.gif?.tex) for (const gt of p.gif.tex) if (gt) gl.deleteTexture(gt);
   gl.deleteTexture(p.t);
   refreshSprites();
   renderThumbs();
@@ -497,7 +539,7 @@ function songHit(): boolean | null {
   for (const b of crossed.filter((b) => band!.split("+").includes(b))) for (const o of on[b]!) hitLog.push({ t: o, lag: +(t - o).toFixed(3), band: b }); if (hitLog.length > 4000) hitLog.shift();
   return true;
 }
-(window as any).__hits = () => ({ mode: hitMode, analyzing, map: hitMap, log: hitLog });
+(window as any).__hits = () => ({ mode: hitMode, analyzing, map: hitMap, log: hitLog, grid: analysis?.grid ?? null });
 (window as any).__seekTo = (t: number) => { if (audio.el) { audio.el.currentTime = t; void audio.el.play(); } };
 (window as any).__setHits = (m: HitMode) => { hitMode = m; showHits(); hitLog.length = 0; };
 
@@ -516,7 +558,15 @@ function readAudio() {
 { const lf = $<HTMLInputElement>("live-feel"); lf.checked = liveFeel; lf.onchange = () => (window as any).__feel(lf.checked ? "live" : "track"); }
 (window as any).__feel = (v?: "live" | "track") => { if (v) { liveFeel = v === "live"; localStorage.setItem("redactedlive.feel", v); } return liveFeel ? "live" : "track"; };
 let latest = audio.read(0), pendingBeat = false, pendingHi = false, kickPeak = 0, beatAt = -1, hiAt = -1;
-setInterval(() => { if (offline) return; const f = readAudio(); latest = f; trackHi = false; const now = performance.now(); kickPeak = Math.max(kickPeak * 0.9, f.bassRaw); const sh = songHit(); if (sh ?? f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit || trackHi) { pendingHi = true; hiAt = now; } }, 8);
+setInterval(() => {
+  if (offline) return;
+  const f = readAudio(); latest = f; trackHi = false; const now = performance.now();
+  kickPeak = Math.max(kickPeak * 0.9, f.bassRaw);
+  const sh = songHit(); if (sh ?? f.beat) { pendingBeat = true; beatAt = now; } if (f.hiHit || trackHi) { pendingHi = true; hiAt = now; }
+  // Picture cuts follow this same audio clock. If the display loop is late, present now
+  // so the new photo lands with the hit instead of waiting on the next animation frame.
+  clockPictures();
+}, 8);
 
 // ---------- Look state ----------
 let frozen = false;
@@ -532,14 +582,21 @@ const perf = new FrameTimer(240);
 (window as any).__perf = perf;
 const stats = { frameP95: 0, frameAvg: 0, kickPeak: 0, fireworks: false, mid: 0, frozen: false, held: 0, pics: 0, preset: PRESETS[presetIdx]!.id, crackles: 0, staticHi: 0, fps: 0, frames: 0, beats: 0, bass: 0, energy: 0, hit: 0, swaps: 0, bpm: 0, songTime: 0, songPaused: true };
 (window as any).__live = stats;
-let last = performance.now(), fpsT = last, fpsN = 0;
+let last = performance.now(), fpsT = last, fpsN = 0, lastFrameAt = 0;
 const t0 = performance.now();
 /** Set during export: the frame is driven by song time, not the wall clock or live audio. */
 let offline: { t: number; dt: number; a: AudioFrame } | null = null, exporting = false;
 function frame(nowMs: number) {
   requestAnimationFrame(frame);
   if (exporting) return;
-  const tStart = performance.now();
+  // The audio tick may have just presented a late cut. Don't decay envelopes twice.
+  if (performance.now() - lastFrameAt < 12) return;
+  pump(nowMs);
+}
+function pump(nowMs: number) {
+  if (exporting) return;
+  lastFrameAt = performance.now();
+  const tStart = lastFrameAt;
   try { renderFrame(nowMs); drawLyric(audio.el ? audio.el.currentTime : -1); } finally { perf.add(performance.now() - tStart); }
 }
 function renderFrame(nowMs: number) {
@@ -554,13 +611,16 @@ function renderFrame(nowMs: number) {
   const preset = PRESETS[presetIdx]!;
   bassS = lerp(bassS, a.bass, 0.35); energyS = lerp(energyS, a.energy, 0.25);
   if (a.beat && pendingLook !== null) { const pl = pendingLook; pendingLook = null; setPreset(pl); }
+  // Quantized keypad picture: land on this beat, before the draw, and don't also auto-step.
+  let stepped = false;
+  if (a.beat && pendingStep) { const d = pendingStep; pendingStep = 0; step(d); recPic(); beatsSinceSwap = 0; stepped = true; }
   if (a.beat) {
     hit = 1; beatIndex++;
     if (songCycle()) stats.swaps++;
     { const g = (nowMs - lastBeatMs) / 1000; if (g > 0.25 && g < 1.5) beatLen = beatLen * 0.7 + g * 0.3; lastBeatMs = nowMs; }
     if (preset.beatZoom) zoom = 1 + 0.015 + 0.04 * mayhem;
     stats.beats++; $("beatdot").classList.add("on"); setTimeout(() => $("beatdot").classList.remove("on"), 80);
-    if (!songCycle() && beatCycle && !camOn && !fwOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
+    if (!stepped && !songCycle() && beatCycle && !camOn && !fwOn && pool().length > 1 && ++beatsSinceSwap >= swapEvery(mayhem)) { beatsSinceSwap = 0; step(1); stats.swaps++; }
   }
   hiS = lerp(hiS, a.hi, 0.3);
   if (autoGain) { // rolling level (~4 s); "quiet" when the track is soft overall
@@ -603,9 +663,10 @@ function renderFrame(nowMs: number) {
       gl.bindTexture(gl.TEXTURE_2D, pic.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, pic.vid);
     }
     if (pic.gif) syncGif(pic, songT >= 0 ? songT : (nowMs - t0) / 1000);
-    srcTex = pic.t; sw = pic.w; sh = pic.h;
+    const gt = pic.gif && pic.gif.i >= 0 ? pic.gif.tex?.[pic.gif.i] : undefined;
+    srcTex = gt || pic.t; sw = pic.w; sh = pic.h;
   }
-  { const pl = (window as any).__picLog as any[] | undefined; if (pl) pl.push({ t: songT, off: !!offline, pic: cur ? pics.indexOf(cur) : -1, fw: fwOn, cam: camOn }); }
+  { const pl = (window as any).__picLog as any[] | undefined; if (pl) pl.push({ t: songT, off: !!offline, pic: cur ? pics.indexOf(cur) : -1, fw: fwOn, cam: camOn, beat: a.beat }); }
   if (frozen) return;
   const time = songT >= 0 ? songT : (nowMs - t0) / 1000;
   gl.viewport(0, 0, W, H);
@@ -634,6 +695,17 @@ function renderFrame(nowMs: number) {
   gl.uniform1f(S.u("u_hi"), Math.min(1, Math.max(crackle, hiS * 0.5)));
   gl.uniform1f(S.u("u_beat"), buzz); gl.uniform1f(S.u("u_bass"), bassS * bassS); gl.uniform1f(S.u("u_burst"), sBurst);
   draw(gl);
+  const pxLog = (window as any).__pxLog as { t: number; pic: number; r: number; g: number; b: number }[] | undefined;
+  if (pxLog && !offline) {
+    const picI = cur ? pics.indexOf(cur) : -1;
+    const prev = pxLog[pxLog.length - 1];
+    if (!prev || prev.pic !== picI) {
+      const buf = new Uint8Array(16 * 4);
+      gl.readPixels((W / 2) | 0, (H / 2) | 0, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      let r = 0, g = 0, b = 0; for (let i = 0; i < buf.length; i += 4) { r += buf[i]!; g += buf[i + 1]!; b += buf[i + 2]!; }
+      pxLog.push({ t: songT, pic: picI, r, g, b });
+    }
+  }
 }
 requestAnimationFrame(frame);
 
@@ -758,9 +830,15 @@ setPreset(presetIdx);
 
 // ---------- Controls ----------
 const flash = (id: string) => { const b = $(id); b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 120); };
+function queueStep(d: number) {
+  flash(d > 0 ? "pad-next" : "pad-prev");
+  // Same rule as looks: while the song is playing and Quantize is on, wait for the beat.
+  if (quantize && audio.el && !audio.el.paused) { pendingStep += d; toast(`Picture ${d > 0 ? "next" : "previous"} — on the next beat`, true); return; }
+  step(d); recPic();
+}
 const actions: Record<string, () => void> = {
-  prev: () => { step(-1); flash("pad-prev"); recPic(); },
-  next: () => { step(1); flash("pad-next"); recPic(); },
+  prev: () => queueStep(-1),
+  next: () => queueStep(1),
   shuffle: () => { const l = pool(); if (l.length > 1) { let p = cur; while (p === cur) p = l[Math.floor(rand() * l.length)]!; cur = p; renderThumbs(); recPic(); } flash("pad-shuffle"); },
   burst: () => { rec("burst", 1); burst = 1; burstFired = true; if (PRESETS[presetIdx]!.beatZoom) zoom = 1.06; flash("pad-burst"); },
   cycle: () => { beatCycle = !beatCycle; $("pad-cycle").classList.toggle("on", beatCycle); rec("cycle", beatCycle); },
@@ -771,6 +849,7 @@ const actions: Record<string, () => void> = {
 (window as any).__actions = actions;
 // ---- Live Keypad (v0.13): numpad / number keys + a pop-out or floating keypad over BroadcastChannel ----
 let pendingLook: number | null = null;
+let pendingStep = 0;
 let quantize = localStorage.getItem("redactedlive.quantize") !== "0";
 /** Keypad slots 1–9: the first nine looks that aren't hidden, in board order. */
 function slotLooks(): number[] { return PRESETS.map((p, i) => ({ p, i })).filter(({ p }) => votes[p.id] !== "hide").slice(0, 9).map(({ i }) => i); }
@@ -787,7 +866,7 @@ const kpCmd: Record<string, () => void> = {
   burst: () => actions.burst!(), nextLook: () => setPreset(presetIdx + 1), prevLook: () => setPreset(presetIdx - 1),
   nextPic: () => actions.next!(), prevPic: () => actions.prev!(), rec: () => toggleRec(), play: () => togglePlay(),
   stop: () => { const el = audio.el; if (el) { el.pause(); seekTo(0); syncTransport(); } }, full: () => actions.full!(),
-  quantize: () => { quantize = !quantize; localStorage.setItem("redactedlive.quantize", quantize ? "1" : "0"); toast(`Quantize ${quantize ? "ON — looks change on the next beat" : "OFF — looks change instantly"}`, true); },
+  quantize: () => { quantize = !quantize; localStorage.setItem("redactedlive.quantize", quantize ? "1" : "0"); toast(`Quantize ${quantize ? "ON — looks and pictures change on the next beat" : "OFF — looks and pictures change instantly"}`, true); },
 };
 function keypadKey(code: string): boolean {
   const m = code.match(/^(?:Numpad|Digit)([1-9])$/); if (m) { triggerSlot(+m[1]!); return true; }
@@ -796,7 +875,7 @@ function keypadKey(code: string): boolean {
 }
 const kpChan = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("redactedlive-keypad") : null;
 function kpState() {
-  kpChan?.postMessage({ type: "state", look: PRESETS[presetIdx]!.name, pending: pendingLook !== null ? PRESETS[pendingLook]!.name : null, quantize, rec: !!recording,
+  kpChan?.postMessage({ type: "state", look: PRESETS[presetIdx]!.name, pending: pendingLook !== null ? PRESETS[pendingLook]!.name : pendingStep ? "picture" : null, quantize, rec: !!recording,
     playing: !!audio.el && !audio.el.paused, slots: slotLooks().map((i) => PRESETS[i]!.name) });
 }
 if (kpChan) kpChan.onmessage = (ev) => {
@@ -1005,7 +1084,7 @@ $("cp-add").onclick = () => { clipInput.value = ""; clipInput.click(); };
 clipInput.onchange = () => { if (clipInput.files?.length) { fromClipBtn = true; addClipsThen([...clipInput.files]).finally(() => (fromClipBtn = false)); } };
 (window as any).__clips = { setTrim, getTrim, holdKey: (k: string) => { const p = pics.find((x) => x.key === k); if (p) { held = [p]; cur = p; renderThumbs(); } }, items: clipItems, addClips: (f: File[]) => { fromClipBtn = true; return addClipsThen(f).finally(() => (fromClipBtn = false)); }, rows: () => clipList?.rows() ?? 0, refresh: () => clipList?.refresh() };
 $("kp-float-btn").onclick = () => toggleFloatingKeypad();
-(window as any).__keypad = { triggerSlot, kpCmd, slotLooks, get quantize() { return quantize; }, get pending() { return pendingLook; } };
+(window as any).__keypad = { triggerSlot, kpCmd, slotLooks, get quantize() { return quantize; }, get pending() { return pendingLook; }, get step() { return pendingStep; } };
 $("pad-cycle").classList.toggle("on", beatCycle);
 for (const k of Object.keys(actions)) $("pad-" + k).addEventListener("click", actions[k]!);
 $("mic").onclick = startMic;
@@ -1147,6 +1226,64 @@ function cyclePic(t: number): Pic | null {
   return list[((i0 + n) % list.length + list.length) % list.length]!;
 }
 function recPic() { if (cur) { anchor = { t: songNow(), pic: pics.indexOf(cur) }; rec("pic", pics.indexOf(cur)); } }
+
+/** Picture the song clock wants at time t. Same choice studioFrame draws, so a catch-up present can't disagree. */
+function desiredPic(t: number): Pic | null {
+  if (camOn || fwOn || recording || pendingStep) return null;
+  if (!songMode()) return null;
+  if (take) {
+    const st = stateAt(take, t);
+    if (!st.cycle) {
+      const h = st.held.map((i) => pics[i]).filter(Boolean) as Pic[];
+      return h[0] ?? pics[st.pic] ?? null;
+    }
+  }
+  if (beatCycle && pool().length > 1) return cyclePic(t);
+  return null;
+}
+function wantWarm(p: Pic | null, urgent = false) {
+  if (!p || p.vid || p.warmed) return;
+  const i = warmQ.indexOf(p);
+  if (i >= 0) { if (urgent && i > 0) { warmQ.splice(i, 1); warmQ.unshift(p); } return; }
+  if (urgent) warmQ.unshift(p); else warmQ.push(p);
+}
+let warmTgt: Target | null = null;
+/** Sample one still (or the current GIF frame) through a 2×2 pass so the upload is finished before the cut. */
+function warmOne() {
+  const p = warmQ.shift(); if (!p || p.warmed) return;
+  let src = p.t;
+  if (p.gif) { const i = p.gif.i < 0 ? 0 : p.gif.i; src = ensureGifTex(p, i); if (p.gif.i < 0) p.gif.i = 0; }
+  warmTgt ??= target(gl, 2, 2);
+  gl.viewport(0, 0, 2, 2);
+  pass(gl, progCover, src, warmTgt, 0);
+  gl.uniform2f(progCover.u("u_res"), 2, 2);
+  gl.uniform2f(progCover.u("u_img"), Math.max(1, p.w), Math.max(1, p.h));
+  gl.uniform1f(progCover.u("u_zoom"), 1);
+  draw(gl);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  p.warmed = true;
+}
+/** v0.17.4: keep the next picture warm, and if the display loop stalled, present the cut from the audio tick. */
+function clockPictures() {
+  if (offline || exporting) return;
+  const el = audio.el;
+  if (!el || !analysis || liveFeel) { if (warmQ.length) warmOne(); return; }
+  const t = el.currentTime;
+  // Keypad picture is waiting for a beat and the display loop hasn't drawn it yet.
+  if (!el.paused && pendingStep && pendingBeat && performance.now() - lastFrameAt > 24) { pump(performance.now()); return; }
+  const soon = desiredPic(t + (el.paused ? 0 : 0.55));
+  const want = el.paused ? null : desiredPic(t);
+  if (want && want !== cur && performance.now() - lastFrameAt > 24) {
+    lastApplied = -1; // studioFrame skips a repeat timestamp; this cut still has to draw
+    pump(performance.now());
+    return;
+  }
+  if (want && want !== cur) wantWarm(want, true);
+  if (soon && soon !== want) wantWarm(soon, true);
+  if (warmQ.length) warmOne();
+  prefetchGif(soon?.gif ? soon : cur);
+}
 
 // ---- Recording / editing hook ----
 let lastMayhemRec = 0;
@@ -1298,7 +1435,8 @@ function studioFrame() {
       if (!el.paused && burstT >= 0 && t > burstT && t - burstT < 0.5) for (const e of take.events) if (e.type === "burst" && e.t > burstT && e.t <= t) { applying = true; actions.burst!(); applying = false; }
       burstT = t;
     }
-    if (songCycle()) { const p = cyclePic(t); if (p && p !== cur) { cur = p; markThumbs(); } }
+    // A queued keypad step owns this beat; cyclePic would advance and then the step would skip one.
+    if (songCycle() && !pendingStep) { const p = cyclePic(t); if (p && p !== cur) { cur = p; markThumbs(); } }
   }
   tl.tick();
   showClock();
@@ -1792,7 +1930,7 @@ presetSel.onchange = () => {
   loadPreset(p).catch((e) => { const m = `Couldn't load preset "${p.name}": ${(e as Error)?.message || e}`; status(m); toast(m); });
 };
 let presetsReady: Promise<void> = loadPresetList();
-{ const v = document.createElement("div"); v.id = "app-version"; v.textContent = "v" + __APP_VERSION__; v.title = "redactedLive version running in this tab"; document.body.appendChild(v); }
+{ const v = document.createElement("div"); v.id = "app-version"; v.textContent = "v" + __APP_VERSION__; v.title = "redactedLive v" + __APP_VERSION__ + " — pictures change on the beat"; document.body.appendChild(v); }
 (window as any).__loadPreset = (name: string) => { const p = presetList.find((x) => x.name === name); return p ? loadPreset(p) : Promise.reject(new Error("no preset " + name)); };
 (window as any).__importTemplate = (f: File[]) => importTemplateFiles(f);
 // ---- Lock / unlock + editing lyric cards ----

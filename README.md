@@ -13,6 +13,8 @@ cd "/Users/chapo/Desktop/Claude Projects/redactedlive" && git pull && bun instal
 ```
 Opens http://localhost:4703.
 
+v0.17.4: picture changes land on the beat with the effects. Photos and animated clips are warmed ahead of the cut, and a late display frame no longer holds the previous picture past the beat.
+
 ## Live → Mosh template
 Record a take, then hit **Export Template** (toolbar or Export dialog). You get a small
 `.rmtemplate.json` with every cut as a numbered slot (start/end in seconds and bar.beat),
