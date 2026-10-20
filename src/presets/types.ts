@@ -29,5 +29,7 @@ export interface Preset {
   blurb: string;
   /** Zoom-punch the picture on beats before the look runs. */
   beatZoom: boolean;
+  /** No look and no always-on static (bursts and the static pad still punch in). */
+  clean?: boolean;
   create(gl: WebGL2RenderingContext): PresetInstance;
 }

@@ -135,6 +135,12 @@ void loadPacks().then((p) => { packs = p; refreshSprites(); (window as any).__pa
 const _resize = resize;
 new ResizeObserver(() => { fitPhone(); _resize(); fw.resize(W, H); }).observe(document.getElementById("stage")!);
 mountPlayerWindow();
+{ // 📖 Story: start a story edit clean (no look, no always-on static); punch effects in live.
+  const b = document.createElement("button"); b.id = "story-btn"; b.className = "ghost"; b.type = "button"; b.textContent = "📖 Story (clean)";
+  b.title = "Clean story template: pictures play with no effects baked in. Record (R) and punch looks, Burst and static in live.";
+  b.onclick = () => { const i = PRESETS.findIndex((p) => p.id === "clean-story"); if (i >= 0) { setPreset(i); toast("Story mode: clean, no effects. Hit ● REC and punch looks in live.", true); } };
+  const pw = document.getElementById("pw-float"); pw?.parentElement?.insertBefore(b, pw.nextSibling);
+}
 fitPhone();
 resize();
 fw.resize(W, H);
@@ -694,7 +700,7 @@ function renderFrame(nowMs: number) {
   }
   // Buzzy static → screen
   const S = progStatic; pass(gl, S, out, null, time);
-  gl.uniform1f(S.u("u_amt"), staticAmt * lerp(0.45, 1.25, mayhem));
+  gl.uniform1f(S.u("u_amt"), PRESETS[presetIdx]!.clean && !staticOn ? 0 : staticAmt * lerp(0.45, 1.25, mayhem));
   gl.uniform1f(S.u("u_hi"), Math.min(1, Math.max(crackle, hiS * 0.5)));
   gl.uniform1f(S.u("u_beat"), buzz); gl.uniform1f(S.u("u_bass"), bassS * bassS); gl.uniform1f(S.u("u_burst"), sBurst);
   draw(gl);

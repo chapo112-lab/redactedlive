@@ -16,6 +16,7 @@ import { makeCombo } from "./combos";
 import { SINGLES, NESTED } from "./singles";
 import { microChroma, scanBreathe, grainShimmer, edgePeelDrift, vocalSwell } from "./comfort-glitches";
 import { prismRadialStatic, radialShakeWild, staticMeltdown } from "./breakout-looks";
+import { cleanStory } from "./clean-story";
 
 export const PRESETS: Preset[] = [
   ghostPeel, prismRadialStatic, electricEdge, holoDrift, staticPhantom, staticCombLook, neonEcho,
@@ -24,6 +25,7 @@ export const PRESETS: Preset[] = [
   makeCombo("combo-holo-ghost", "Holo Drift + Ghost Peel", "Bounces between Holo Drift and Ghost Peel on the beat, with both blended underneath.", holoDrift, ghostPeel),
   microChroma, scanBreathe, grainShimmer, edgePeelDrift, vocalSwell,
   ...SINGLES, ...NESTED,
+  cleanStory,
 ];
 
 /** Starred presets: pinned first on the board with a ⭐, ahead of everything else. */
@@ -31,6 +33,7 @@ export const STARRED = new Set<string>(["soft-flash"]);
 
 /** Board tile art: an emoji plus a two-color animated gradient. */
 export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
+  "clean-story": { emoji: "📖", a: "#0f1d33", b: "#7fe3ff" },
   "ghost-peel": { emoji: "👻", a: "#00e5ff", b: "#ff2bd6" },
   "prism-radial-static": { emoji: "🌈", a: "#ff3d9a", b: "#00d5ee" },
   "electric-edge": { emoji: "〰️", a: "#0a1a3a", b: "#7fd7ff" },
