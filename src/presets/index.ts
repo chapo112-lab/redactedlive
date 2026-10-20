@@ -59,7 +59,7 @@ export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
   "fx-rgb-orbit": { emoji: "🪐", a: "#3a1a1a", b: "#5affd6" },
   "fx-snare-bloom": { emoji: "🌟", a: "#2a2a10", b: "#fff07a" },
   "fx-pixel-sliver": { emoji: "📊", a: "#102a2a", b: "#ff7ad6" },
-  "fx-dither-shimmer": { emoji: "▦", a: "#202020", b: "#9aff9a" },
+  "fx-glow": { emoji: "🕯️", a: "#2a1a0a", b: "#ffd9a0" },
   "fx-vignette-pulse": { emoji: "🔦", a: "#000000", b: "#ffb36b" },
   "fx-ghost-trail": { emoji: "🌫️", a: "#202a3a", b: "#cfd8ff" },
   "nest-soft-lens": { emoji: "🔍", a: "#0a2a3a", b: "#7fd7ff" },

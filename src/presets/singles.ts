@@ -9,6 +9,9 @@ import type { Preset, FrameIn, PresetInstance } from "./types";
 
 export type Comfort = "Gentle" | "Medium" | "Bold";
 export const COMFORT: Record<string, Comfort> = {};
+/** Removed looks and what replaces them in saved takes and templates. */
+export const PRESET_RENAMES: Record<string, string> = { "fx-dither-shimmer": "fx-glow" };
+export const migrateIds = (json: string) => json.replace(/"fx-dither-shimmer"/g, '"fx-glow"');
 
 const HEAD = `#version 300 es
 precision highp float;
@@ -42,9 +45,10 @@ const FX: Record<string, { glsl: string; hist?: boolean }> = {
     float on = step(0.93 - 0.05 * u_mid, hash(vec2(col, floor(u_slow)))); vec3 best = c;
     for (int i = 1; i < 10; i++) { vec3 s = texture(u_texture, v_uv - vec2(0.0, float(i) * px.y * (2.0 + 4.0 * u_mid))).rgb; if (lum(s) > lum(best)) best = s; }
     outColor = vec4(mix(c, best, on * 0.8), 1.0); }` },
-  // Ordered-dither shimmer: a 4x4 Bayer pattern at low amplitude that breathes with the highs.
-  dither: { glsl: `float bayer(vec2 p){ int x = int(mod(p.x, 4.0)), y = int(mod(p.y, 4.0)); int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(m[y * 4 + x]) / 16.0 - 0.5; }
-    void main(){ vec3 c = texture(u_texture, v_uv).rgb; vec2 p = v_uv * vec2(textureSize(u_texture, 0)) / 2.0; float d = bayer(p + floor(u_time * 8.0)); float lv = 10.0; vec3 q = floor(c * lv + 0.5 + d * (0.3 + 0.5 * u_hi)) / lv; outColor = vec4(mix(c, q, 0.55), 1.0); }` },
+  // Glow: a wide, soft bloom. Highlights get a gentle halo (≤ 22%), easing up a touch with the mids. No flashing.
+  glow: { glsl: `void main(){ vec2 px = 1.0 / vec2(textureSize(u_texture, 0)); vec3 c = texture(u_texture, v_uv).rgb, g = vec3(0.0); float wsum = 0.0;
+    for (int r = 1; r <= 3; r++) for (int i = 0; i < 8; i++) { float a = float(i) * 0.785 + float(r) * 0.39; float w = 1.0 / float(r); g += w * texture(u_texture, v_uv + vec2(cos(a), sin(a)) * px * 7.0 * float(r)).rgb; wsum += w; }
+    g /= wsum; vec3 halo = smoothstep(0.35, 1.0, g) * g; outColor = vec4(1.0 - (1.0 - c) * (1.0 - halo * (0.16 + 0.06 * u_mid)), 1.0); }` },
   // Vignette deepens a little on the bass (edges ≤ 22% darker), eased.
   vignette: { glsl: `void main(){ vec3 c = texture(u_texture, v_uv).rgb; vec2 d = v_uv - 0.5; float v = 1.0 - (0.08 + 0.14 * u_bass) * smoothstep(0.1, 0.75, dot(d, d) * 2.4); outColor = vec4(c * v, 1.0); }` },
   // A soft ghost trail: the last frames linger at ≤ 50%, longer on sustained mids.
@@ -88,7 +92,7 @@ export const SINGLES: Preset[] = [
   makeSingle("fx-rgb-orbit", "RGB Orbit", "Hair-thin RGB offset that slowly orbits with the bass.", "rgbrot", "Gentle"),
   makeSingle("fx-snare-bloom", "Snare Bloom", "Highlights glow a little brighter on snares and claps.", "bloom", "Gentle"),
   makeSingle("fx-pixel-sliver", "Pixel Sliver", "A few thin columns pixel-sort toward the light on the mids.", "sort", "Medium"),
-  makeSingle("fx-dither-shimmer", "Dither Shimmer", "Retro ordered dither that shimmers with the hi-hats.", "dither", "Medium"),
+  makeSingle("fx-glow", "Glow", "A gentle soft bloom: highlights get a warm halo. No flashing.", "glow", "Gentle"),
   makeSingle("fx-vignette-pulse", "Vignette Pulse", "Edges dim slightly on the bass, like a breathing lens.", "vignette", "Gentle"),
   makeSingle("fx-ghost-trail", "Ghost Trail", "Soft trails linger behind moving shapes; longer on held notes.", "ghost", "Bold"),
 ];
@@ -138,7 +142,7 @@ export function makeChain(id: string, name: string, blurb: string, parts: Preset
 const S = (id: string) => SINGLES.find((p) => p.id === id)!;
 export const NESTED: Preset[] = [
   makeStack("nest-soft-lens", "Soft Lens (stack)", "Bass Breathe → Snare Bloom → Vignette Pulse, layered.", [S("fx-bass-breathe"), S("fx-snare-bloom"), S("fx-vignette-pulse")], "Gentle"),
-  makeStack("nest-retro-tv", "Retro TV (stack)", "Posterize Pulse → Dither Shimmer → RGB Orbit, layered.", [S("fx-poster-pulse"), S("fx-dither-shimmer"), S("fx-rgb-orbit")], "Medium"),
+  makeStack("nest-retro-tv", "Retro TV (stack)", "Posterize Pulse → RGB Orbit, layered.", [S("fx-poster-pulse"), S("fx-rgb-orbit")], "Medium"),
   makeChain("nest-bar-tour", "Bar Tour (chain)", "Changes look every 4 bars: Hue Drift → Slit Echo → Pixel Sliver → Ghost Trail.", [S("fx-hue-drift"), S("fx-slit-echo"), S("fx-pixel-sliver"), S("fx-ghost-trail")], 16, "Medium"),
   makeChain("nest-bar-pulse", "Bar Pulse (chain)", "Swaps every bar between Bass Breathe+Bloom and RGB Orbit+Vignette.", [makeStack("nest-bp-a", "a", "", [S("fx-bass-breathe"), S("fx-snare-bloom")], "Gentle"), makeStack("nest-bp-b", "b", "", [S("fx-rgb-orbit"), S("fx-vignette-pulse")], "Gentle")], 4, "Gentle"),
 ];

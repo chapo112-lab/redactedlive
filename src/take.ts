@@ -1,3 +1,4 @@
+import { migrateIds } from "./presets/singles";
 /**
  * A take is a log of performance events on the song clock (not video), so it can be
  * scrubbed instantly, re-rendered exactly, and edited after the fact.
@@ -61,7 +62,7 @@ export function punch(take: Take, from: number, to: number, recorded: Ev[]): Ev[
 
 const key = (song: string) => "redactedlive.takes." + song;
 export function loadTakes(song: string): Take[] {
-  try { const l = JSON.parse(localStorage.getItem(key(song)) || "[]") as Take[]; for (const t of l) { for (const e of t.events) nextId = Math.max(nextId, e.id + 1); for (const y of t.lyrics ?? []) nextId = Math.max(nextId, y.id + 1); } return l; } catch { return []; }
+  try { const l = JSON.parse(migrateIds(localStorage.getItem(key(song)) || "[]")) as Take[]; for (const t of l) { for (const e of t.events) nextId = Math.max(nextId, e.id + 1); for (const y of t.lyrics ?? []) nextId = Math.max(nextId, y.id + 1); } return l; } catch { return []; }
 }
 export function saveTakes(song: string, takes: Take[]) { try { localStorage.setItem(key(song), JSON.stringify(takes)); } catch { /* full */ } }
 /** Shift every lyric card by dt seconds (never below 0). */

@@ -735,40 +735,72 @@ function vote(id: string, v: "keep" | "hide") {
   }
   renderBoard();
 }
+// Right-side control surface: compact labelled keys in groups, LED on when active. Each group shows one row of
+// keys; a small "▸ more" expander opens the rest, and the group header folds the whole group. State is remembered.
+const BOARD_GROUPS: { id: string; name: string; test: (id: string) => boolean }[] = [
+  { id: "sig", name: "Signature", test: (id) => ["ghost-peel", "prism-radial-static", "electric-edge", "holo-drift", "static-phantom", "static-comb", "neon-echo", "hard-contrast-ghost", "color-peel", "radial-shake-wild", "static-meltdown", "soft-flash"].includes(id) },
+  { id: "combo", name: "Combos", test: (id) => id.startsWith("combo-") },
+  { id: "gentle", name: "Gentle", test: (id) => ["micro-chroma", "scan-breathe", "grain-shimmer", "edge-peel-drift", "vocal-swell"].includes(id) },
+  { id: "single", name: "Single FX", test: (id) => id.startsWith("fx-") },
+  { id: "stack", name: "Stacks & Chains", test: (id) => id.startsWith("nest-") },
+  { id: "clean", name: "Clean", test: (id) => id === "clean-story" },
+];
+const BOARD_UI_KEY = "redactedlive.board.v2";
+const boardUi: Record<string, "fold" | "open"> = (() => { try { return JSON.parse(localStorage.getItem(BOARD_UI_KEY) || "{}"); } catch { return {}; } })();
+const saveBoardUi = () => localStorage.setItem(BOARD_UI_KEY, JSON.stringify(boardUi));
+const ROW_KEYS = 2;
 function renderBoard() {
-  const board = $("board"); board.innerHTML = "";
-  const tileFor = (p: (typeof PRESETS)[number], i: number) => {
+  const board = $("board"); board.innerHTML = ""; board.classList.add("console");
+  const keyFor = (p: (typeof PRESETS)[number], i: number) => {
     const hidden = votes[p.id] === "hide";
     const ic = ICONS[p.id] ?? { emoji: "✨", a: "#2b5cff", b: "#ff2bd6" };
     const t = document.createElement("div");
-    t.className = "tile" + (STARRED.has(p.id) ? " starred" : "") + (i === presetIdx ? " on" : "") + (votes[p.id] === "keep" ? " kept" : "") + (hidden ? " hidden-tile" : "");
-    t.id = "preset-" + p.id; t.title = p.blurb;
-    t.style.setProperty("--a", ic.a); t.style.setProperty("--b", ic.b);
+    t.className = "tile key" + (STARRED.has(p.id) ? " starred" : "") + (i === presetIdx ? " on" : "") + (votes[p.id] === "keep" ? " kept" : "") + (hidden ? " hidden-tile" : "");
+    t.id = "preset-" + p.id; t.setAttribute("role", "button"); t.tabIndex = 0;
     t.title = `${p.name} — ${p.blurb}`;
-    t.innerHTML = `<div class="art"><span>${ic.emoji}</span></div><div class="name">${p.name}</div>
-      <div class="votes"><button class="keep" title="Keep">👍</button><button class="hide" title="${hidden ? "Unhide" : "Hide"}">${hidden ? "↩" : "👎"}</button></div>`;
+    t.innerHTML = `<i class="led"></i><span class="glyph">${ic.emoji}</span><span class="name">${p.name.replace(/ ⭐$/, "")}</span>
+      <span class="votes"><button class="keep" title="Keep (pin to Favorites)">▲</button><button class="hide" title="${hidden ? "Unhide" : "Hide"}">${hidden ? "↩" : "✕"}</button></span>`;
     t.addEventListener("click", () => { clClosedFor = false; setPreset(i); });
+    t.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); setPreset(i); } });
     t.querySelector(".keep")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "keep"); });
     t.querySelector(".hide")!.addEventListener("click", (e) => { e.stopPropagation(); vote(p.id, "hide"); });
     return t;
   };
-  // Starred presets are pinned first, ahead of the Bloom template.
-  PRESETS.forEach((p, i) => { if (STARRED.has(p.id) && (votes[p.id] !== "hide" || showHidden)) board.appendChild(tileFor(p, i)); });
-  const fwTile = document.createElement("div");
-  fwTile.className = "tile template" + (fwOn ? " on" : ""); fwTile.id = "tpl-fireworks";
-  fwTile.title = "Pictures bloom toward you, place to place on the beat (with Electric Edge)";
-  fwTile.style.setProperty("--a", "#1a0b3a"); fwTile.style.setProperty("--b", "#ff2bd6");
-  fwTile.innerHTML = `<div class="art"><span>🌸</span></div><div class="name">Bloom${fwOn ? " · on" : ""}<small>template</small></div>`;
-  fwTile.addEventListener("click", () => setFireworks(!fwOn));
-  board.appendChild(fwTile);
-  // Kept ones first, then the rest in list order.
-  const order = PRESETS.map((p, i) => ({ p, i })).sort((x, y) => Number(votes[y.p.id] === "keep") - Number(votes[x.p.id] === "keep"));
+  const group = (id: string, name: string, keys: HTMLElement[], extra?: HTMLElement) => {
+    if (!keys.length && !extra) return;
+    const g = document.createElement("section"); g.className = "grp"; g.dataset.g = id;
+    const folded = boardUi[id] === "fold", open = boardUi[id + ":more"] === "open";
+    const active = keys.some((k) => k.classList.contains("on"));
+    g.innerHTML = `<header><button class="fold" title="Fold or unfold this group" aria-expanded="${!folded}">${folded ? "▸" : "▾"}</button><span class="gname">${name}</span><i class="led${active ? " lit" : ""}"></i><span class="gcount">${keys.length}</span></header>`;
+    g.querySelector(".fold")!.addEventListener("click", () => { boardUi[id] = folded ? "open" : "fold"; saveBoardUi(); renderBoard(); });
+    if (!folded) {
+      const grid = document.createElement("div"); grid.className = "keys";
+      if (extra) grid.appendChild(extra);
+      // The active key always stays visible, even inside a closed "more" section.
+      const limit = ROW_KEYS * 3 - (extra ? 1 : 0);
+      keys.forEach((k, n) => { if (open || n < limit || k.classList.contains("on")) grid.appendChild(k); });
+      g.appendChild(grid);
+      if (keys.length > limit) {
+        const m = document.createElement("button"); m.className = "more-keys";
+        m.textContent = open ? "▴ less" : `▸ ${keys.length - limit} more`;
+        m.addEventListener("click", () => { boardUi[id + ":more"] = open ? "fold" : "open"; saveBoardUi(); renderBoard(); });
+        g.appendChild(m);
+      }
+    }
+    board.appendChild(g);
+  };
   let hiddenCount = 0;
-  for (const { p, i } of order) {
-    const hidden = votes[p.id] === "hide"; if (hidden) hiddenCount++;
-    if (STARRED.has(p.id) || (hidden && !showHidden)) continue;
-    board.appendChild(tileFor(p, i));
-  }
+  const visible = PRESETS.map((p, i) => ({ p, i })).filter(({ p }) => { const h = votes[p.id] === "hide"; if (h) hiddenCount++; return !h || showHidden; });
+  const fav = visible.filter(({ p }) => STARRED.has(p.id) || votes[p.id] === "keep");
+  const fwKey = document.createElement("div");
+  fwKey.className = "tile key template" + (fwOn ? " on" : ""); fwKey.id = "tpl-fireworks";
+  fwKey.title = "Bloom template: pictures bloom toward you, place to place on the beat (with Electric Edge)";
+  fwKey.innerHTML = `<i class="led"></i><span class="glyph">🌸</span><span class="name">Bloom<small>tmpl</small></span>`;
+  fwKey.addEventListener("click", () => setFireworks(!fwOn));
+  group("fav", "Favorites", fav.map(({ p, i }) => keyFor(p, i)), fwKey);
+  for (const G of BOARD_GROUPS) group(G.id, G.name, visible.filter(({ p }) => G.test(p.id) && !fav.some((f) => f.p === p)).map(({ p, i }) => keyFor(p, i)));
+  const rest = visible.filter(({ p }) => !fav.some((f) => f.p === p) && !BOARD_GROUPS.some((G) => G.test(p.id)));
+  group("other", "Other", rest.map(({ p, i }) => keyFor(p, i)));
   const link = $("show-hidden");
   $("reset-ratings").style.display = Object.keys(votes).length ? "" : "none";
   link.textContent = hiddenCount ? (showHidden ? "Hide the hidden ones" : `Show hidden (${hiddenCount})`) : "";
