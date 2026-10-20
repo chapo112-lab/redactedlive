@@ -247,11 +247,25 @@ uniform vec2 u_res;
 uniform vec2 u_img;
 uniform vec3 u_bg;
 uniform float u_bgOn;
+uniform float u_pscale; // Lyric Pulse: 1 = still
+uniform float u_pgain;
 void main() {
   float sa = u_res.x / u_res.y, ia = u_img.x / u_img.y;
-  vec2 uv = v_uv - 0.5;
+  vec2 uv = (v_uv - 0.5) / max(u_pscale, 0.5);
   if (ia > sa) uv.y *= ia / sa; else uv.x *= sa / ia;
   uv += 0.5; uv.y = 1.0 - uv.y;
   vec4 c = (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) ? vec4(0.0) : texture(u_texture, uv);
+  c.rgb = min(c.rgb * max(u_pgain, 1.0), vec3(1.0));
   outColor = u_bgOn > 0.5 ? vec4(mix(u_bg, c.rgb, c.a), 1.0) : c;
+}`;
+
+/** Lyric layer composite: an effect rendered on the lyric card alone, laid over the background.
+ * Keeps the card's own alpha; effect light that spills past the card (ghosts, peels) shows too. */
+export const LYR_COMP = H + `
+uniform sampler2D u_mask;
+void main() {
+  vec3 c = texture(u_texture, v_uv).rgb;
+  float a = texture(u_mask, v_uv).a;
+  float spill = smoothstep(0.06, 0.35, max(c.r, max(c.g, c.b)));
+  outColor = vec4(c, max(a, spill));
 }`;

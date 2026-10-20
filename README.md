@@ -98,3 +98,8 @@ More → Bloom → type 1–3 words. They become big letter shapes built from ti
 - **Export (⌘/Ctrl-E):** offline, frame-exact MP4, 1080p, 30 fps (60 optional), 16:9, 9:16 or both. Watermark (cat logo, bottom-left) on by default; "Add ending" appends the CHAPO + hearts ending. Chrome required. On Linux Chrome has no AAC encoder, so audio is Opus there.
 - Tests: `python3 scripts/perf.py SONG`, `python3 scripts/smoke.py SONG`, `python3 scripts/export_test.py SONG`, `python3 scripts/import_test.py SONG PRESET_DIR`.
 - **Import Template**: see docs/live-template.md.
+
+## v0.19.0
+- **💓 Lyric Pulse** (player row): lyric cards swell about 3.5% and brighten about 18% on each kick, easing out over about 0.12 s. Kicks come from the song (30–150 Hz), with the beat grid as fallback, spaced at least 0.5 s apart (no more than 2 per second). Strength slider. Saved, carried in templates, works in Story (clean), and appears in exports.
+- **✦ Lyric FX**: Ctrl/⌘-click lyric cards or titles on the LYRICS lane, pick a look, then Apply. Only those cards get the look; the background keeps its own look. Looks are created only when used, and they're saved in the take and the template.
+- **Export** sits right next to ● REC as "⬇ Export MP4", and the toolbar wraps so it stays on screen. New shortcut: **Shift+E** (Ctrl-E is taken by Chrome on Windows).
