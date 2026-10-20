@@ -28,6 +28,9 @@ export class Timeline {
   onEventDrag: ((ev: Ev, t: number, done: boolean) => void) | null = null;
   onSelect: ((ev: Ev | null) => void) | null = null;
   selLyric: Lyric | null = null;
+  /** Ctrl/Cmd-click multi-selection of lyric cards / titles (ids). */
+  multi = new Set<number>();
+  onMulti?: (ids: Set<number>) => void;
   onLyricDrag: ((l: Lyric, start: number, done: boolean) => void) | null = null;
   /** Shift+drag on the LYRICS lane: move every card by dt (works locked or unlocked). */
   onLaneDrag: ((dt: number, done: boolean) => void) | null = null;
@@ -97,6 +100,10 @@ export class Timeline {
     const x = e.offsetX, t = this.tOf(x);
     if (e.shiftKey && e.offsetY >= Y.lyrics && e.offsetY < Y.looks && this.host.take()?.lyrics?.length) { this.drag = { mode: "lane", x0: x, t0: t }; return; }
     const h = this.hitTest(x, e.offsetY);
+    if (typeof h === "object" && "ly" in h && (e.ctrlKey || e.metaKey)) {
+      if (this.multi.has(h.ly.id)) this.multi.delete(h.ly.id); else this.multi.add(h.ly.id);
+      this.onMulti?.(this.multi); this.invalidate(); return;
+    }
     if (typeof h === "object" && "ly" in h) {
       this.selLyric = h.ly; if (this.selected) { this.selected = null; this.onSelect?.(null); }
       this.drag = { mode: "lyric", x0: x, t0: t, ly: h.ly, evT0: h.ly.start }; this.invalidate(); return;
@@ -224,6 +231,8 @@ export class Timeline {
         const x0 = this.xOf(l.start), x1 = this.xOf(l.end), bw = Math.max(1, x1 - x0 - 1);
         c.fillStyle = lk ? "#7a1a6a" : "#ff2bd6"; c.fillRect(x0 + 0.5, y0, bw, hh);
         c.strokeStyle = l === this.selLyric ? "#fff" : "#ff2bd6"; c.lineWidth = l === this.selLyric ? 2 : 1; c.strokeRect(x0 + 0.5, y0, bw, hh); c.lineWidth = 1;
+        if (this.multi.has(l.id)) { c.strokeStyle = "#7fe3ff"; c.lineWidth = 2; c.strokeRect(x0 + 1.5, y0 + 1, bw - 2, hh - 2); c.lineWidth = 1; }
+        if (l.fx) { c.fillStyle = "#7fe3ff"; c.fillRect(x0 + 1, y0 + hh - 3, bw - 1, 2); }
         const label = (lk ? "🔒 " : "") + l.words;
         if (bw > 14) { c.save(); c.beginPath(); c.rect(x0 + 1, y0, bw - 2, hh); c.clip(); c.fillStyle = "#fff"; c.fillText(bw > 34 ? label : lk ? "🔒" : l.words.slice(0, 2), x0 + 3, y0 + hh / 2); c.restore(); }
       }

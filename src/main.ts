@@ -1,4 +1,4 @@
-import { COVER, STATIC, CARD } from "./shaders";
+import { COVER, STATIC, CARD, LYR_COMP } from "./shaders";
 import { unzipSync } from "fflate";
 import { AudioEngine } from "./audio";
 import { fitCard } from "./fitcard";
@@ -28,6 +28,7 @@ import { lyricAt, lyricHold, shiftLyrics, stateAt, lastEventT, punch, sortEvents
 import { barBeat, cycleSteps } from "./hits";
 import { getSeed, setSeed, reroll } from "./rng";
 import { mountPlayerWindow } from "./playerwin";
+import { loadPulse, savePulse, pulseAt, thinKicks, type PulseSetting } from "./lyricpulse";
 /** Studio hook: user moves get recorded (or edit the take at the playhead). Bound later. */
 let rec: (type: EvType, v: any) => void = () => {};
 let applying = false;
@@ -141,6 +142,7 @@ mountPlayerWindow();
   b.onclick = () => { const i = PRESETS.findIndex((p) => p.id === "clean-story"); if (i >= 0) { setPreset(i); toast("Story mode: clean, no effects. Hit ● REC and punch looks in live.", true); } };
   const pw = document.getElementById("pw-float"); pw?.parentElement?.insertBefore(b, pw.nextSibling);
 }
+
 fitPhone();
 resize();
 fw.resize(W, H);
@@ -686,6 +688,7 @@ function renderFrame(nowMs: number) {
   const f: FrameIn = { gl, W, H, time, dt, base, mayhem, beat: a.beat, beatIndex, hit, burst, burstFired, bass: Math.max(bassS, 0.3 * qOn), energy: energyS, hi: Math.max(hiS, crackle), mid: Math.max(midS, 0.45 * qMid) };
   (stats as any).quietMid = +qMid.toFixed(3);
   burstFired = false;
+  lastFrame = f;
   let out = instances[presetIdx]!.render(f);
   { // nudge regions
     const nt = songT >= 0 ? songT : -1, nz = nt >= 0 ? take?.nudges?.find((n) => n.on && nt >= n.a - 0.3 && nt <= n.b + 0.3) : undefined;
@@ -1143,6 +1146,7 @@ addEventListener("keydown", (e) => {
   else if (k === "." || k === ">") actions.next!(); else if (k === "," || k === "<") actions.prev!();
   else if (k === "r" && !e.metaKey && !e.ctrlKey) toggleRec();
   else if (k === "i" || k === "o") { const m = k === "i" ? "in" : "out"; tl.marks[m] = e.altKey ? null : tl.snap(songNow(), true).t; saveWork(); tl.invalidate(); }
+  else if (k === "e" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); openExport(); } // Shift+E: browsers never grab it
   else if (k === "e" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openExport(); }
   else if (k === "home") seekTo(0); else if (k === "end") seekTo(songDur());
   else if (k === "=" || k === "+") tl.zoom(0.5); else if (k === "-" || k === "_") tl.zoom(2);
@@ -1616,13 +1620,19 @@ $("exp-preview").onclick = async () => {
 function currentTemplate() {
   if (!analysis || !take) return null;
   const a = analysis;
-  return buildTemplate({
+  const tpl = buildTemplate({
     take, songName: songKey, grid: a.grid, fps: exportFps, appVersion: __APP_VERSION__, alignEnv: (() => { const e = songEnv(); return e ? envToB64(e) : undefined; })(),
     presetName: (id) => PRESETS.find((p) => p.id === id)?.name ?? id,
     picNames: pics.map((p, i) => p.name ?? p.def?.split("/").pop() ?? `picture-${i + 1}`),
     ctx: { duration: songDur(), picCount: pics.length, swapEvery,
       beats: (m) => stepsFor(m) },
   });
+  const tp = tpl as LiveTemplate & { lyricPulse?: PulseSetting };
+  tp.lyricPulse = { ...lyricPulse };
+  // Lyric layer effects ride on the lyric slots (extra optional field, still version 1).
+  const fxBy = new Map((take.lyrics ?? []).filter((l) => l.fx).map((l) => [Math.round(l.start * 1000), l.fx!] as const));
+  if (fxBy.size) for (const sl of tp.slots as any[]) if (sl.type === "lyric") { const fx = fxBy.get(Math.round(sl.start * 1000)); if (fx) sl.fx = fx; }
+  return tp;
 }
 (window as any).__template = currentTemplate;
 function exportTemplate() {
@@ -1677,6 +1687,22 @@ type CardTex = { t: WebGLTexture; w: number; h: number };
 const lyricTex = new Map<string, CardTex>();
 let lyricShown: { words: string; start: number } | null = null;
 let pendingTpl: { tpl: LiveTemplate; files: File[] } | null = null;
+// ---- Lyric Pulse: kicks from the loaded song's analysis (30–150 Hz band), else the beat grid ----
+let lyricPulse: PulseSetting = loadPulse();
+let pulseCache: { src: unknown; kicks: number[] } = { src: null, kicks: [] };
+function pulseKicks(): number[] {
+  if (!analysis) return [];
+  const raw = analysis.hits.kick?.length ? analysis.hits.kick : beatTimes();
+  if (pulseCache.src !== raw) pulseCache = { src: raw, kicks: thinKicks(raw) };
+  return pulseCache.kicks;
+}
+function setPulse(p: Partial<PulseSetting>) {
+  lyricPulse = { ...lyricPulse, ...p }; savePulse(lyricPulse);
+  const b = document.getElementById("lp-btn"), s = document.getElementById("lp-str") as HTMLInputElement | null;
+  if (b) { b.classList.toggle("on", lyricPulse.on); b.textContent = lyricPulse.on ? "💓 Lyric Pulse: on" : "💓 Lyric Pulse"; }
+  if (s) { s.value = String(Math.round(lyricPulse.strength * 100)); s.disabled = !lyricPulse.on; }
+}
+(window as any).__lyricPulse = { get: () => lyricPulse, set: setPulse, kicks: () => pulseKicks(), at: (t: number) => pulseAt(pulseKicks(), t, lyricPulse) };
 function drawLyric(t: number) {
   let l = t >= 0 && take?.lyrics?.length ? lyricAt(take.lyrics, t) : null;
   // No pictures to fill open slots: hold the previous lyric card (black before the first) — never the placeholder.
@@ -1688,14 +1714,40 @@ function drawLyric(t: number) {
   if (!l || frozen && !offline) return;
   const tx = (vertical ? lyricTex.get(card916(l.card)) : undefined) ?? lyricTex.get(cardKey(l.card));
   const P = progCard;
-  gl.useProgram(P.p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  const fxP = !holding && l.fx ? lyricFxInstance(l.fx) : null;
+  if (fxP) { lyrTargets(); gl.bindFramebuffer(gl.FRAMEBUFFER, lyrCardT!.f); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+  gl.useProgram(P.p); gl.bindFramebuffer(gl.FRAMEBUFFER, fxP ? lyrCardT!.f : null); gl.viewport(0, 0, W, H);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tx ? tx.t : placeholderPic?.t ?? null);
   gl.uniform1i(P.u("u_texture"), 0); gl.uniform1f(P.u("u_flipY"), 1);
   gl.uniform2f(P.u("u_res"), W, H); gl.uniform2f(P.u("u_img"), tx?.w ?? 16, tx?.h ?? 9);
+  { const pz = holding ? { scale: 1, gain: 1 } : pulseAt(pulseKicks(), t, lyricPulse); gl.uniform1f(P.u("u_pscale"), pz.scale); gl.uniform1f(P.u("u_pgain"), pz.gain); }
   const bg = l.background ?? (tx && !holding ? "" : "#000000");
   gl.uniform1f(P.u("u_bgOn"), bg ? 1 : 0); if (bg) { const n = parseInt(bg.slice(1), 16) || 0; gl.uniform3f(P.u("u_bg"), ((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); }
+  if (fxP) {
+    // Lyric layer: the card alone goes through its own effect, then lands over the background (which keeps its look).
+    draw(gl);
+    const f0 = lastFrame; if (!f0) return;
+    const out = fxP.render({ ...f0, base: lyrCardT! });
+    const C = progLyrComp; pass(gl, C, out, null, f0.time); gl.viewport(0, 0, W, H);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lyrCardT!.t); gl.uniform1i(C.u("u_mask"), 1); gl.activeTexture(gl.TEXTURE0);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); draw(gl); gl.disable(gl.BLEND);
+    return;
+  }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   draw(gl); gl.disable(gl.BLEND);
+}
+// ---- Lyric layer effects: only created for looks actually used on lyrics (GPU, active layers only) ----
+const progLyrComp = compile(gl, LYR_COMP);
+let lastFrame: FrameIn | null = null;
+let lyrCardT: Target | null = null, lyrW = 0, lyrH = 0;
+const lyrInst = new Map<string, { inst: ReturnType<(typeof PRESETS)[number]["create"]>; w: number; h: number }>();
+function lyrTargets() { if (!lyrCardT || lyrW !== W || lyrH !== H) { if (lyrCardT) freeTargets(gl, [lyrCardT]); lyrCardT = target(gl, W, H); lyrW = W; lyrH = H; } }
+function lyricFxInstance(id: string) {
+  const p = PRESETS.find((q) => q.id === id); if (!p || p.clean) return null;
+  let e = lyrInst.get(id);
+  if (!e) { e = { inst: p.create(gl), w: 0, h: 0 }; lyrInst.set(id, e); }
+  if (e.w !== W || e.h !== H) { e.inst.resize(W, H); e.w = W; e.h = H; }
+  return e.inst;
 }
 function blackFrame() { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
 // ---- Auto-align (onset envelope cross-correlation) ----
@@ -1806,6 +1858,9 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
     tpl = { ...tpl, slots: tpl.slots.map((s) => (s.picName && idx.has(s.picName.toLowerCase()) ? { ...s, pic: idx.get(s.picName.toLowerCase())! } : s)) };
   }
   const tk = templateToTake(tpl, { song: songKey, name: `${tpl.take?.name || "Template"} (imported)`, picCount: pics.length, base: lookNow() });
+  { const tp = tpl as LiveTemplate & { lyricPulse?: PulseSetting }; if (tp.lyricPulse && typeof tp.lyricPulse.on === "boolean") setPulse(tp.lyricPulse);
+    const fxAt = new Map((tpl.slots as any[]).filter((sl) => sl.type === "lyric" && sl.fx).map((sl) => [Math.round(sl.start * 1000), String(sl.fx)] as const));
+    if (fxAt.size) for (const l of tk.lyrics ?? []) { const fx = fxAt.get(Math.round(l.start * 1000)); if (fx) l.fx = fx; } }
   let found = 0, v916 = 0; const missing: string[] = [];
   for (const l of tk.lyrics ?? []) {
     const f = byName.get(cardKey(l.card));
@@ -1988,3 +2043,42 @@ tl.onLaneDrag = (dt, done) => {
 };
 (window as any).__nudgeLyrics = nudgeLyrics;
 (window as any).__cardState = () => ({ tex: lyricTex.size, loose: looseCards.size, missing: (take?.lyrics ?? []).filter((l) => !lyricTex.has(cardKey(l.card))).length, lyrics: take?.lyrics?.length ?? 0, pics: pics.length, picNames: pics.map((p) => p.name || p.def || ""), dlg: $<HTMLDialogElement>("cards-dlg").open, presets: presetList.map((p) => p.name) });
+{ // 💓 Lyric Pulse switch + strength
+  const sb = document.getElementById("story-btn")!;
+  const wrap = document.createElement("span"); wrap.className = "lp-wrap";
+  wrap.innerHTML = '<button id="lp-btn" class="ghost" type="button" title="Lyric cards breathe on each kick drum (soft swell, never a flash, at most 2.5 per second). Works in Story (clean) too.">💓 Lyric Pulse</button><input id="lp-str" type="range" min="0" max="100" title="Lyric Pulse strength">';
+  sb.parentElement?.insertBefore(wrap, sb.nextSibling);
+  document.getElementById("lp-btn")!.onclick = () => setPulse({ on: !lyricPulse.on });
+  (document.getElementById("lp-str") as HTMLInputElement).oninput = (e) => setPulse({ strength: +(e.target as HTMLInputElement).value / 100 });
+  setPulse({});
+}
+{ // ✦ Lyric FX: Ctrl/Cmd-click lyric cards or titles on the LYRICS lane, pick a look, Apply.
+  // The look runs on those cards only; the picture underneath keeps the board's look.
+  const box = document.createElement("span"); box.id = "lfx"; box.className = "lfx";
+  box.innerHTML = '<span id="lfx-n" class="dim small">Ctrl/⌘-click lyrics to pick</span><select id="lfx-sel" title="Look for the selected lyric cards"></select><button id="lfx-apply" class="ghost" type="button">✦ Apply to lyrics</button><button id="lfx-clear" class="ghost" type="button" title="Selected lyrics go back to plain">Clear</button>';
+  const lt = document.getElementById("lyr-tools"); lt?.parentElement?.insertBefore(box, lt.nextSibling);
+  const sel = document.getElementById("lfx-sel") as HTMLSelectElement;
+  sel.innerHTML = PRESETS.filter((p) => !p.clean).map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
+  const n = document.getElementById("lfx-n")!;
+  const show = () => { const k = tl.multi.size; n.textContent = k ? `${k} lyric${k > 1 ? "s" : ""} selected` : "Ctrl/⌘-click lyrics to pick"; box.hidden = !take?.lyrics?.length; };
+  tl.onMulti = show;
+  const applyFx = (fx: string | undefined) => {
+    if (!take?.lyrics?.length || !tl.multi.size) { status("Ctrl/⌘-click one or more lyric cards on the LYRICS lane first."); return; }
+    const ids = new Set(tl.multi);
+    editTake(() => { for (const l of take!.lyrics!) if (ids.has(l.id)) { if (fx) l.fx = fx; else delete l.fx; } });
+    tl.invalidate(); status(fx ? `${PRESETS.find((p) => p.id === fx)?.name} on ${ids.size} lyric card(s); the background keeps its own look.` : `Cleared the look on ${ids.size} lyric card(s).`);
+  };
+  document.getElementById("lfx-apply")!.onclick = () => applyFx(sel.value);
+  document.getElementById("lfx-clear")!.onclick = () => applyFx(undefined);
+  setInterval(show, 1000); show();
+  (window as any).__lyricFx = { select: (ids: number[]) => { tl.multi = new Set(ids); show(); tl.invalidate(); }, apply: applyFx };
+}
+// Test hook: render one exact frame (same path as export) and return mean brightness of the lower lyric band.
+(window as any).__lyricPulse.probe = async (t: number) => {
+  if (!analysis) return null;
+  await renderOffline(t, 1 / 30);
+  const y0 = Math.floor(H * 0.15), h = Math.floor(H * 0.4), px = new Uint8Array(W * h * 4);
+  gl.readPixels(0, y0, W, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  let s = 0; for (let i = 0; i < px.length; i += 4) s += px[i]! + px[i + 1]! + px[i + 2]!;
+  return +(s / (px.length / 4) / 3).toFixed(3);
+};

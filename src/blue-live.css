@@ -90,3 +90,12 @@ button.big-tpl:hover,select.big-tpl:hover{background:rgba(60,200,240,.3);color:#
 #app.player-floating #timeline{height:min(46vh,420px)}
 :fullscreen#stage{padding-top:0}
 :fullscreen#stage #stage-bar,:fullscreen#stage .pw-edge{display:none!important}
+.lp-wrap{display:inline-flex;align-items:center;gap:5px}
+.lp-wrap input{width:70px}
+.lfx{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;border:1px solid var(--b-cyan-dim);border-radius:7px;padding:1px 4px}
+.lfx[hidden]{display:none}
+.lfx select{max-width:130px}
+/* Export is always visible: right next to REC, never shrinks, never hidden */
+#export{display:inline-flex!important;visibility:visible!important;flex:0 0 auto;order:0;position:relative;z-index:2;padding:6px 14px;font-size:13px;white-space:nowrap;margin-left:6px}
+#transport{flex-wrap:wrap;row-gap:6px;max-width:100%;overflow:visible}
+#transport #keys-hint{flex:1 1 200px;min-width:0}

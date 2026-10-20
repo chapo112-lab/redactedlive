@@ -6,7 +6,9 @@ export type EvType = "preset" | "pic" | "hold" | "burst" | "freeze" | "static" |
 export interface Ev { id: number; t: number; type: EvType; v: any }
 export interface LookState { preset: string; pic: number; held: number[]; freeze: boolean; static: boolean; mayhem: number; cycle: boolean; bloom: boolean; hits: string }
 /** A lyric card from a template: shown full-frame over the look from start to end. */
-export interface Lyric { id: number; start: number; end: number; words: string; card: string; background?: string; n?: number }
+export interface Lyric { id: number; start: number; end: number; words: string; card: string; background?: string; n?: number;
+  /** Lyric layer effect (a preset id) applied to this card only; the background keeps its own look. */
+  fx?: string }
 export interface Take { version: 1; name: string; song: string; seed: number; start: LookState; events: Ev[];
   /** Locked lyric cards (from Import Template). Recording never touches these. */
   lyrics?: Lyric[]; lyricsLocked?: boolean;

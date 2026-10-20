@@ -1,7 +1,7 @@
 {
   "name": "redactedlive",
   "private": true,
-  "version": "0.18.0",
+  "version": "0.19.0",
   "type": "module",
   "scripts": {
     "dev": "bun scripts/free-port.mjs 4703 && vite --port 4703 --strictPort --host localhost --open",

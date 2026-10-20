@@ -36,7 +36,7 @@
 
     <section id="studio" class="card">
       <div id="transport">
-        <button id="rec" title="Record your moves as a take (R)">● REC</button>
+        <button id="rec" title="Record your moves as a take (R)">● REC</button><button id="export" class="primary" title="Export MP4 (Shift+E, or ⌘/Ctrl-E)">⬇ Export MP4</button>
         <select id="take-sel" title="Takes for this song"></select>
         <button id="reroll" class="ghost" title="New random variation for this take">🎲 Re-roll</button>
         <button id="motion-btn" class="ghost" title="Motion Path: the picture steps along a path on the beat (U on/off · G call-up group · J path · T free play; numpad 1–9 = spots while on)">〽 Motion</button><button id="loop" class="ghost" title="Loop the work area">⟲ Loop</button><button id="nudge-btn" class="ghost" title="Nudge regions: gentle effects for quiet parts (and quiet-part auto-gain)">〰 Nudge</button>
@@ -44,7 +44,6 @@
         <div id="clock">0:00:00</div>
         <span id="sel-info" hidden></span>
         <span class="dim small" id="keys-hint">← → 1 frame · Shift 10 · Alt/Option 1 beat · drag the WORK strip to loop a part · I / O marks</span>
-        <button id="export" title="Export MP4 (⌘/Ctrl-E)">Export</button>
         <span class="tpl-pair"><button id="import-tpl" class="big-tpl" title="Load a .rmtemplate.json + its lyric cards (pick the preset .zip, or the .json — Live then asks for the cards folder)">📥 Import Template</button>
         <button id="export-tpl" class="big-tpl" title="Save this take's cuts, looks and lyric cards as a template for redactedMosh">📤 Export Template</button><button id="send-mosh" class="big-tpl" title="Template + take + your original GIFs, clips and pictures + the song, in one zip for redactedMosh › Open Live project">📦 Send to Mosh</button></span>
         <button id="lyric-lock" class="ghost" hidden>🔒 Lyrics locked</button>
