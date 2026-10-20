@@ -99,3 +99,34 @@ button.big-tpl:hover,select.big-tpl:hover{background:rgba(60,200,240,.3);color:#
 #export{display:inline-flex!important;visibility:visible!important;flex:0 0 auto;order:0;position:relative;z-index:2;padding:6px 14px;font-size:13px;white-space:nowrap;margin-left:6px}
 #transport{flex-wrap:wrap;row-gap:6px;max-width:100%;overflow:visible}
 #transport #keys-hint{flex:1 1 200px;min-width:0}
+/* ---- v0.20 control surface: compact labelled keys, grouped, blue LED when active ---- */
+#board.console{display:flex;flex-direction:column;gap:8px}
+#board.console .grp{background:linear-gradient(180deg,rgba(14,28,48,.9),rgba(8,16,30,.9));border:1px solid var(--b-line);border-radius:8px;padding:5px 6px 6px;box-shadow:inset 0 1px 0 rgba(140,200,255,.06)}
+#board.console .grp header{display:flex;align-items:center;gap:6px;height:18px;margin-bottom:4px}
+#board.console .grp .fold{all:unset;cursor:pointer;width:14px;text-align:center;color:#6f8fb3;font-size:10px}
+#board.console .grp .fold:hover{color:var(--b-silver)}
+#board.console .gname{font:600 9.5px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8aa6c8;flex:1}
+#board.console .gcount{font:500 9px/1 ui-monospace,monospace;color:#56708f}
+#board.console .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#board.console .key{all:unset;box-sizing:border-box;position:relative;display:flex;align-items:center;gap:5px;height:28px;padding:0 6px 0 7px;border-radius:5px;cursor:pointer;
+  background:linear-gradient(180deg,#16263c,#0d1828);border:1px solid #20344f;box-shadow:inset 0 1px 0 rgba(160,210,255,.07),0 1px 0 rgba(0,0,0,.5);transition:border-color .12s,background .12s;transform:none}
+#board.console .key:hover{border-color:#36597f;background:linear-gradient(180deg,#1a2d47,#0f1c2f)}
+#board.console .key:focus-visible{outline:1px solid var(--b-glow);outline-offset:1px}
+#board.console .key .glyph{font-size:11px;width:13px;text-align:center;opacity:.55;filter:grayscale(.7)}
+#board.console .key .name{all:unset;font:500 10.5px/1.1 ui-sans-serif,system-ui,sans-serif;color:#9fb4cc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+#board.console .key .name small{display:inline;font-size:8px;color:#5f7896;margin-left:4px;text-transform:uppercase;letter-spacing:.1em}
+#board.console i.led{flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:#1b2b3f;box-shadow:inset 0 0 1px #000}
+#board.console .key.on{border-color:#2f8fc4;background:linear-gradient(180deg,#123049,#0b2034)}
+#board.console .key.on .name{color:#e2f6ff}
+#board.console .key.on .glyph{opacity:1;filter:none}
+#board.console .key.on i.led,#board.console header i.led.lit{background:#5fe0ff;box-shadow:0 0 4px #3cc8f0,0 0 9px rgba(60,200,240,.55)}
+#board.console .key.starred::after{content:"★";position:absolute;top:1px;right:3px;font-size:7px;color:#c9a94a;text-shadow:none}
+#board.console .key.starred{box-shadow:inset 0 1px 0 rgba(160,210,255,.07)}
+#board.console .key.hidden-tile{opacity:.4}
+#board.console .key .votes{position:absolute;inset:auto 2px 2px auto;display:flex;gap:2px;opacity:0;top:auto}
+#board.console .key:hover .votes{opacity:1}
+#board.console .key .votes button{all:unset;cursor:pointer;font-size:8px;line-height:1;padding:1px 3px;border-radius:3px;background:#081220;color:#8aa6c8;border:1px solid #20344f}
+#board.console .key.kept .keep{color:#5fe0ff;border-color:#2f8fc4;background:#081220}
+#board.console .key.kept .votes{opacity:.9}
+#board.console .more-keys{all:unset;cursor:pointer;display:block;margin:4px 0 0 2px;font:500 9.5px/1 ui-sans-serif,system-ui,sans-serif;color:#6f8fb3;letter-spacing:.04em}
+#board.console .more-keys:hover{color:var(--b-silver)}

@@ -103,3 +103,8 @@ More → Bloom → type 1–3 words. They become big letter shapes built from ti
 - **💓 Lyric Pulse** (player row): lyric cards swell about 3.5% and brighten about 18% on each kick, easing out over about 0.12 s. Kicks come from the song (30–150 Hz), with the beat grid as fallback, spaced at least 0.5 s apart (no more than 2 per second). Strength slider. Saved, carried in templates, works in Story (clean), and appears in exports.
 - **✦ Lyric FX**: Ctrl/⌘-click lyric cards or titles on the LYRICS lane, pick a look, then Apply. Only those cards get the look; the background keeps its own look. Looks are created only when used, and they're saved in the take and the template.
 - **Export** sits right next to ● REC as "⬇ Export MP4", and the toolbar wraps so it stays on screen. New shortcut: **Shift+E** (Ctrl-E is taken by Chrome on Windows).
+
+## v0.20.0
+- **Dither Shimmer is gone.** In its place is **Glow**, a gentle soft bloom (Gentle comfort, no flashing). Saved takes and templates that used Dither Shimmer switch to Glow automatically.
+- **New right-side control surface:** compact pill keys in groups (Favorites, Signature, Combos, Gentle, Single FX, Stacks & Chains, Clean). The active look's LED glows green, and off keys stay dim. ▸ MORE / ▴ LESS expanders open the rest of a group, and ▾ folds a whole group. Fold state is remembered.
+- **"Archive terminal" skin:** near-black rounded panels, thin teal borders with a soft glow, a glowing cyan top bar, tiny uppercase cyan labels, an outlined display header, and green-to-red meters.

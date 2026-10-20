@@ -1,3 +1,4 @@
+import { migrateIds } from "./presets/singles";
 /**
  * Live → Mosh template ("redacted.liveTemplate" v1).
  * Turns a take (event log on the song clock) into the cuts you saw: one slot per
@@ -176,6 +177,7 @@ export function songWarnings(tpl: LiveTemplate, songName: string, duration: numb
  * lyric slots become locked lyric cards.
  */
 export function templateToTake(tpl: LiveTemplate, o: { song: string; name: string; picCount: number; base: LookState }): Take {
+  tpl = JSON.parse(migrateIds(JSON.stringify(tpl))) as LiveTemplate; // removed looks map to their replacement
   const ev: Ev[] = [], add = (t: number, type: Ev["type"], v: any) => ev.push({ id: newId(), t, type, v });
   const looks = [...tpl.looks].sort((a, b) => a.start - b.start);
   const start: LookState = { ...o.base, held: [], freeze: false, static: false, bloom: false };
