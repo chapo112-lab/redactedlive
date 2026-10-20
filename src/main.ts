@@ -27,6 +27,7 @@ import { onsetEnvelope, monoOf, envToB64, envFromB64, findShift } from "./align"
 import { lyricAt, lyricHold, shiftLyrics, stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
 import { barBeat, cycleSteps } from "./hits";
 import { getSeed, setSeed, reroll } from "./rng";
+import { mountPlayerWindow } from "./playerwin";
 /** Studio hook: user moves get recorded (or edit the take at the playhead). Bound later. */
 let rec: (type: EvType, v: any) => void = () => {};
 let applying = false;
@@ -72,7 +73,8 @@ let vertical = localStorage.getItem("redactedlive.aspect") === "9:16";
 function fitPhone() {
   const st = document.getElementById("stage")!, ph = document.getElementById("phone")!;
   const r = st.getBoundingClientRect(), pad = document.fullscreenElement ? 0 : 18, a = vertical ? 9 / 16 : 16 / 9;
-  const aw = Math.max(10, r.width - pad * 2), ah = Math.max(10, r.height - pad * 2);
+  const pt = parseFloat(getComputedStyle(st).paddingTop) || 0; // the floating player window has a title bar
+  const aw = Math.max(10, r.width - pad * 2), ah = Math.max(10, r.height - pt - pad * 2);
   const w = Math.min(aw, ah * a);
   ph.style.width = Math.floor(w) + "px"; ph.style.height = Math.floor(w / a) + "px";
   ph.classList.toggle("vertical", vertical);
@@ -132,6 +134,13 @@ void loadPacks().then((p) => { packs = p; refreshSprites(); (window as any).__pa
 (window as any).__fw = fw.stats;
 const _resize = resize;
 new ResizeObserver(() => { fitPhone(); _resize(); fw.resize(W, H); }).observe(document.getElementById("stage")!);
+mountPlayerWindow();
+{ // 📖 Story: start a story edit clean (no look, no always-on static); punch effects in live.
+  const b = document.createElement("button"); b.id = "story-btn"; b.className = "ghost"; b.type = "button"; b.textContent = "📖 Story (clean)";
+  b.title = "Clean story template: pictures play with no effects baked in. Record (R) and punch looks, Burst and static in live.";
+  b.onclick = () => { const i = PRESETS.findIndex((p) => p.id === "clean-story"); if (i >= 0) { setPreset(i); toast("Story mode: clean, no effects. Hit ● REC and punch looks in live.", true); } };
+  const pw = document.getElementById("pw-float"); pw?.parentElement?.insertBefore(b, pw.nextSibling);
+}
 fitPhone();
 resize();
 fw.resize(W, H);
@@ -691,7 +700,7 @@ function renderFrame(nowMs: number) {
   }
   // Buzzy static → screen
   const S = progStatic; pass(gl, S, out, null, time);
-  gl.uniform1f(S.u("u_amt"), staticAmt * lerp(0.45, 1.25, mayhem));
+  gl.uniform1f(S.u("u_amt"), PRESETS[presetIdx]!.clean && !staticOn ? 0 : staticAmt * lerp(0.45, 1.25, mayhem));
   gl.uniform1f(S.u("u_hi"), Math.min(1, Math.max(crackle, hiS * 0.5)));
   gl.uniform1f(S.u("u_beat"), buzz); gl.uniform1f(S.u("u_bass"), bassS * bassS); gl.uniform1f(S.u("u_burst"), sBurst);
   draw(gl);

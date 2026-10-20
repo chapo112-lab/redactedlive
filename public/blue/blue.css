@@ -1,0 +1,30 @@
+/* redacted Blue (vintage-receiver feel). Shared by redactedMosh, redactedClip, redactedLive, redactedGlyph.
+   blue.js sets the --b-* tokens from the Blue Depth slider and the glow from LED Hum. */
+:root{
+  --b-abyss:#03070E;--b-night:#0A1526;--b-deep:#0F1D33;--b-panel:#152843;--b-line:#203A5C;--b-haze:#0B2A44;
+  --b-gunmetal:#3A4656;--b-steel:#8A97A8;--b-silver:#C9D2DC;--b-frost:#EAF6FF;--b-ice:#7FE3FF;--b-glow:#3CC8F0;--b-cyan-dim:#1E7FA6;
+  --b-ember:#E5483B;--b-ember-soft:#FF7A66;
+  --b-bloom:0 0 2px rgba(234,246,255,.7),0 0 6px rgba(127,227,255,.55),0 0 20px rgba(60,200,240,.22);
+  --b-metal:linear-gradient(180deg,#263243,#161E2B);
+  --b-brushed:repeating-linear-gradient(90deg,rgba(255,255,255,.012) 0 1px,rgba(0,0,0,.02) 1px 3px);
+  --b-bumper:28px; /* bottom-edge bumper so the bottom-right corner is easy to reach */
+}
+.blue-light{display:inline-flex;align-items:center;gap:10px;height:30px;padding:0 10px;border-radius:9px;border:1px solid var(--b-line);
+  background:color-mix(in srgb,var(--b-abyss) 70%,transparent);box-shadow:inset 0 0 12px rgba(60,200,240,.08);flex:0 0 auto;font-family:Inter,system-ui,sans-serif}
+.blue-light.floating{position:fixed;top:8px;right:50%;transform:translateX(50%);z-index:9990}
+.blue-light .t{font-size:8px;letter-spacing:.22em;color:var(--b-ice);text-shadow:var(--b-bloom);font-weight:600}
+.blue-light label{display:flex;flex-direction:column;gap:2px;width:92px;font-size:8px;letter-spacing:.16em;color:var(--b-steel);margin:0}
+.blue-light label span{display:flex;justify-content:space-between}.blue-light label b{font:500 8px ui-monospace,monospace;color:var(--b-ice)}
+.blue-light input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:3px;margin:0;border-radius:3px;padding:0;border:0;
+  background:linear-gradient(90deg,var(--b-glow) var(--v,50%),var(--b-gunmetal) var(--v,50%));box-shadow:0 0 6px rgba(60,200,240,.35)}
+.blue-light input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;border-radius:50%;background:linear-gradient(180deg,#F2F6FA,#9AA6B4);border:1px solid #5A6676;box-shadow:0 0 8px rgba(127,227,255,.6)}
+.blue-light input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:linear-gradient(180deg,#F2F6FA,#9AA6B4);border:1px solid #5A6676}
+.blue-light .snd{width:22px;height:22px;padding:0;border-radius:6px;font-size:11px;line-height:1;border:1px solid var(--b-gunmetal);background:var(--b-metal);color:var(--b-steel);cursor:pointer}
+.blue-light .snd.on{color:var(--b-frost);border-color:var(--b-cyan-dim);box-shadow:var(--b-bloom)}
+.blue-pilot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--b-ice);box-shadow:0 0 6px var(--b-glow),0 0 2px #fff}
+#blue-dust{position:fixed;inset:0;pointer-events:none;z-index:9989;mix-blend-mode:screen;overflow:hidden}
+#blue-dust i{position:absolute;display:block;-webkit-mask-composite:source-in,source-in;mask-composite:intersect;
+  -webkit-mask-size:128px 128px,100% 100%,100% 100%;mask-size:128px 128px,100% 100%,100% 100%;animation:blue-shimmer 9s ease-in-out infinite alternate}
+#blue-dust i.s{animation-duration:13s}
+@keyframes blue-shimmer{from{-webkit-mask-position:0 0,0 0,0 0;mask-position:0 0,0 0,0 0}to{-webkit-mask-position:6px 4px,0 0,0 0;mask-position:6px 4px,0 0,0 0}}
+@media (prefers-reduced-motion:reduce){#blue-dust i{animation:none}}
