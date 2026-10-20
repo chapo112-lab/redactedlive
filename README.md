@@ -13,6 +13,8 @@ cd "/Users/chapo/Desktop/Claude Projects/redactedlive" && git pull && bun instal
 ```
 Opens http://localhost:4703.
 
+v0.18.0: **Blue look** (deep ice-blue, brushed metal, one red accent, compact controls, buttery UI sounds) with **Lighting** at the top of the right panel: Blue Depth and LED Hum (a dust of light around lit controls; it never dims anything). **⧉ Float player** (or W) pops the player out into its own window: drag it by the PLAYER bar, resize from any edge or corner, ½ snaps it to half the screen, Dock (or double-click the bar) puts it back. Size and spot are remembered. A bottom bumper keeps the bottom-right corner clear.
+
 v0.17.4: picture changes land on the beat with the effects. Photos and animated clips are warmed ahead of the cut, and a late display frame no longer holds the previous picture past the beat.
 
 ## Live → Mosh template
