@@ -97,16 +97,22 @@
   function mount() {
     if (!document.body) return;
     if (!dust.isConnected) document.body.appendChild(dust);
-    if (!L.isConnected) {
-      const host = ds.host && document.querySelector(ds.host);
-      if (host) { const before = ds.before && host.querySelector(ds.before); L.classList.remove("floating"); before ? host.insertBefore(L, before) : host.appendChild(L); }
-      else if (!ds.host || mount.tries > 40) { L.classList.add("floating"); document.body.appendChild(L); }
-    }
+    // The host can change as the app switches screens (Svelte re-renders the header).
+    const host = ds.host ? document.querySelector(ds.host) : null;
+    if (host) {
+      if (L.parentElement !== host) {
+        const before = ds.before ? host.querySelector(ds.before) : null;
+        L.classList.remove("floating");
+        before && before !== L ? host.insertBefore(L, before) : host.appendChild(L);
+        schedule();
+      }
+    } else if (!L.isConnected && (!ds.host || mount.tries > 12)) {
+      L.classList.add("floating"); document.body.appendChild(L);
+    } else if (L.classList.contains("floating") === false && !L.isConnected) { /* wait for the host */ }
   }
   mount.tries = 0;
   // Svelte apps render after this script; keep the strip mounted across re-renders.
   const keep = setInterval(() => { mount.tries++; mount(); }, 250);
-  setTimeout(() => clearInterval(keep), 1e9);
   addEventListener("resize", schedule);
   addEventListener("scroll", schedule, true);
   document.addEventListener("click", () => setTimeout(build, 40));
