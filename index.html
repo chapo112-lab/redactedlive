@@ -182,6 +182,16 @@
 <select id="cb-dir"><option value="horizontal">↔ horizontal</option><option value="vertical">↕ vertical</option><option value="inward">→← inward</option><option value="outward">←→ outward</option><option value="radial">✺ radial</option><option value="spiral">🌀 spiral</option></select>
 <select id="cb-mask"><option value="outline">outline only</option><option value="shape">whole shape</option><option value="peel-line">peel line only</option><option value="peel">all peel layers</option></select></div>
 <div class="ng-row" id="cb-band-row">edge width <input type="range" id="cb-band" min="2" max="40" value="14"> · follows <select id="cb-follow"><option value="bass">bass</option><option value="beat">beat</option></select> · amount <input type="range" id="cb-amt" min="0.1" max="1" step="0.05" value="0.6"> <span class="dim">(comfort: changes &lt; 3×/s)</span></div>
+<div class="ng-row eg-panel"><b>⟿ Edge Glitch</b> (streaks off the subject's outline) <label><input type="checkbox" id="eg-on"> on</label> <span class="dim" id="eg-mask">subject: –</span></div>
+<div class="ng-row eg-panel">strength <input type="range" id="eg-strength" min="0" max="1" step="0.01"> gap <input type="range" id="eg-gap" min="0" max="40" step="0.5"> length <input type="range" id="eg-length" min="10" max="400" step="1"></div>
+<div class="ng-row eg-panel">density <input type="range" id="eg-density" min="0" max="2" step="0.01"> long tears <input type="range" id="eg-tears" min="0" max="1" step="0.01"> RGB slivers <input type="range" id="eg-slivers" min="0" max="1" step="0.01"></div>
+<div class="ng-row eg-panel">re-rolls/s <input type="range" id="eg-reshuffle" min="0" max="2.5" step="0.1"> gradient <input type="range" id="eg-grad" min="0" max="1" step="0.01"> picture-colour streaks <input type="range" id="eg-srcMix" min="0" max="1" step="0.01"></div>
+<div class="ng-row eg-panel" id="eg-drop">palette <select id="eg-palette"></select>
+<span id="eg-swatches"><input type="color" id="eg-c0"><input type="color" id="eg-c1"><input type="color" id="eg-c2"><input type="color" id="eg-c3"></span>
+<button class="ghost" id="eg-file">From picture…</button><input type="file" id="eg-file-in" accept="image/*" hidden>
+<button class="ghost" id="eg-pick" title="Then click the frame">Eyedropper</button>
+<button class="ghost" id="eg-save">Save palette</button><button class="ghost" id="eg-del">Delete saved</button></div>
+<div class="ng-row eg-panel">cycling <select id="eg-cycle"><option value="off">off</option><option value="time">over time</option><option value="beat">on the beat</option></select> <span id="eg-rate-row">per second <input type="range" id="eg-cycleRate" min="0.1" max="2.5" step="0.1"></span> <span class="dim">(comfort: changes &lt; 3×/s · drop a picture on this row to use its colours)</span></div>
 <div class="dim ng-row">While on: numpad <b>7 8 9 / 4 5 6 / 1 2 3</b> place the picture at that spot on the next beat · <b>G</b> call-up group (center → triangle → row → column → corners → X) · <b>J</b> back to the path (again = next path) · <b>T</b> free play · <b>U</b> on/off</div></div>
 <div id="cl-tune" class="ng-row" hidden>
 <div id="cl-head" title="Drag to move"><b>⠿ ⩚ Static Comb look</b><span><button class="ghost" id="cl-min" title="Collapse">–</button><button class="ghost" id="cl-close" title="Close (Esc)">✕</button></span></div>
