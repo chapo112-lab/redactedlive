@@ -129,3 +129,21 @@ With no pictures loaded the previous lyric card holds (black before the first) �
 placeholder never shows in a lyric take.
 
 Tests: `python3 scripts/realtime_test.py SONG PRESET_DIR LEAD_SONG LEAD_SECONDS` (real playback, not seeking).
+
+## Toggles (v0.22): everything on, anything off
+Any slot, look or effect may carry `id` (stable key), `group` and `enabled` (absent = on).
+A top-level `toggles` map labels the groups and can hold defaults:
+
+```jsonc
+"toggles": {
+  "base":  { "label": "Base clip layer", "enabled": true },
+  "words": { "label": "Word graphics", "enabled": true },
+  "grade": { "label": "Warm regrade", "enabled": true, "on": "_warm.", "off": "_raw." }  // off swaps media names
+}
+```
+
+Default groups when `group` is missing: picture slots → `base`, lyric slots → `words`, looks → `looks`,
+bursts → `bursts`, other effects → `settings`. On import, redactedLive shows a **Template toggles**
+checklist (only when the file has any of these fields): untick a group, or open it and untick single
+items. A group with `on`/`off` strings swaps those substrings in `picName`/`media` when it is off
+(used for graded vs ungraded clips). Older apps ignore all of this and import everything.

@@ -16,7 +16,7 @@ import type { AudioFrame } from "./audio";
 import { exportMp4, canExport, preloadBrand, previewEnding } from "./export";
 import { drawHearts, playPoofs, mixPoofs, preloadHearts, HEART_LEN } from "./hearts";
 import { Timeline, timecode } from "./timeline";
-import { buildTemplate, templateFileName, parseTemplate, songWarnings, templateToTake, cardKey, card916, TEMPLATE_EXT, type LiveTemplate } from "./template";
+import { buildTemplate, templateFileName, parseTemplate, songWarnings, templateToTake, cardKey, card916, TEMPLATE_EXT, hasToggles, toggleList, applyToggles, type LiveTemplate } from "./template";
 import { saveCard, loadCard } from "./cardstore";
 import { mountClipList, getTrim, setTrim, type ClipItem } from "./clips";
 import { makeZip, type ZipEntry } from "./zip";
@@ -1929,12 +1929,39 @@ async function importTemplateFiles(raw: File[]) {
   let tpl: LiveTemplate;
   try { tpl = parseTemplate(await tf.text()); } catch (e) { status((e as Error).message); alert((e as Error).message); return; }
   // A song in the pick (or zip) loads first.
-  const song = files.find((f) => isAudio(f) && !isImage(f) && !/\.json$/i.test(f.name));
+  const song = files.find((f) => isAudio(f) && !isImage(f) && !isVideo(f) && !/\.json$/i.test(f.name)) ?? files.find((f) => isAudio(f) && !isImage(f) && !/\.json$/i.test(f.name) && !/\/clips\//i.test((f as any).webkitRelativePath || ""));
   if (song) { pendingTpl = { tpl, files }; await startFile(song); status(`Loading ${song.name}… the template goes in when it's analyzed.`); return; }
   if (!audio.el || !analysis) { pendingTpl = { tpl, files }; const m = `Template "${tpl.song.name}" is ready — now load the song (🎵 Load song) and it goes in automatically.`; status(m); toast(m, true); if ((navigator as any).userActivation?.isActive) songInput.click(); return; }
   await applyTemplate(tpl, files);
 }
+/** v0.22: checklist of every toggle group and item (all on by default); null = cancelled. */
+function askToggles(tpl: LiveTemplate): Promise<LiveTemplate | null> {
+  const { groups, items } = toggleList(tpl);
+  const d = document.createElement("dialog"); d.id = "toggles-dlg"; d.style.maxWidth = "560px";
+  const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+  d.innerHTML = `<h3 style="margin:0 0 6px">Template toggles</h3><p style="margin:0 0 8px;opacity:.75">Everything is on. Untick a group or open it to switch single items off.</p>
+    <div class="tg-list" style="max-height:60vh;overflow:auto">${groups.map((g) => { const its = items.filter((i) => i.group === g.key);
+      return `<details><summary><label><input type="checkbox" data-g="${esc(g.key)}" ${g.enabled ? "checked" : ""}> ${esc(g.label)}${its.length ? ` <small>(${its.length})</small>` : ""}</label></summary>
+      <div style="padding-left:22px">${its.map((i) => `<label style="display:block"><input type="checkbox" data-i="${esc(i.key)}" ${i.enabled ? "checked" : ""}> ${esc(i.label)}</label>`).join("")}</div></details>`; }).join("")}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button data-a="all">All on</button><button data-a="cancel">Cancel</button><button data-a="ok">Import</button></div>`;
+  document.body.appendChild(d);
+  return new Promise((res) => {
+    const done = (v: LiveTemplate | null) => { d.close(); d.remove(); res(v); };
+    d.addEventListener("cancel", () => done(null));
+    d.addEventListener("click", (e) => {
+      const a = (e.target as HTMLElement).dataset?.a; if (!a) return;
+      if (a === "all") { d.querySelectorAll<HTMLInputElement>("input[type=checkbox]").forEach((c) => (c.checked = true)); return; }
+      if (a === "cancel") return done(null);
+      const off = new Set<string>(), on = new Set<string>();
+      d.querySelectorAll<HTMLInputElement>("input[data-g]").forEach((c) => (c.checked ? on : off).add(c.dataset.g!));
+      d.querySelectorAll<HTMLInputElement>("input[data-i]").forEach((c) => (c.checked ? on : off).add(c.dataset.i!));
+      done(applyToggles(tpl, off, on));
+    });
+    d.showModal();
+  });
+}
 async function applyTemplate(tpl: LiveTemplate, files: File[]) {
+  if (hasToggles(tpl)) { const t2 = await askToggles(tpl); if (!t2) { status("Import cancelled."); return; } tpl = t2; }
   let warn = songWarnings(tpl, songKey, songDur());
   // With an envelope in the template, auto-align handles different renders; only warn on a name mismatch.
   if (tpl.align) warn = warn.filter((w) => !w.startsWith("Song length"));
@@ -1947,7 +1974,7 @@ async function applyTemplate(tpl: LiveTemplate, files: File[]) {
   // Picture slots that name their picture (bundled presets ship those pictures): add them and point the slots at them.
   const named = tpl.slots.filter((s) => (s.type ?? "picture") === "picture" && s.picName);
   if (named.length) {
-    const fileBy = new Map(files.filter(isImage).map((f) => [f.name.toLowerCase(), f] as const));
+    const fileBy = new Map(files.filter((f) => isImage(f) || isVideo(f)).map((f) => [f.name.toLowerCase(), f] as const));
     const has = new Set(pics.map((p) => (p.name ?? "").toLowerCase()));
     const add = [...new Set(named.map((s) => s.picName!.toLowerCase()))].filter((n) => !has.has(n)).map((n) => fileBy.get(n)).filter(Boolean) as File[];
     if (add.length) { kitLoading = true; try { await addFiles(add); } finally { kitLoading = false; } }

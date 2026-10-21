@@ -20,9 +20,13 @@ export interface TplSlot {
   type?: "picture" | "lyric"; words?: string; card?: string; locked?: boolean; background?: string;
   /** Send to Mosh only: the original media file inside the project zip. */
   media?: string;
+  /** v0.22 toggles: stable id, toggle group, and on/off (absent = on). */
+  id?: string; group?: string; enabled?: boolean;
 }
-export interface TplLook { preset: string; name: string; start: number; end: number; startBar: string }
-export interface TplEffect { type: "burst" | "freeze" | "static" | "bloom" | "cycle" | "mayhem" | "hits"; t: number; bar: string; until?: number; v?: number | string }
+export interface TplLook { preset: string; name: string; start: number; end: number; startBar: string; id?: string; group?: string; enabled?: boolean }
+export interface TplEffect { type: "burst" | "freeze" | "static" | "bloom" | "cycle" | "mayhem" | "hits"; t: number; bar: string; until?: number; v?: number | string; id?: string; group?: string; enabled?: boolean }
+/** A template-level toggle group (v0.22). "grade" may swap media names: on ↔ off substrings. */
+export interface TplToggle { label: string; enabled: boolean; on?: string; off?: string }
 export interface LiveTemplate {
   format: typeof TEMPLATE_FORMAT; version: number;
   app: { name: "redactedLive"; version: string };
@@ -36,6 +40,8 @@ export interface LiveTemplate {
   effects: TplEffect[];
   /** Optional onset envelope of the song (100 Hz, base64 bytes) so another render can be auto-aligned. */
   align?: { rate: number; env: string };
+  /** v0.22: toggle groups, all on by default; older apps ignore this. */
+  toggles?: Record<string, TplToggle | string>;
 }
 
 export interface CutCtx {
@@ -214,3 +220,52 @@ export function templateToTake(tpl: LiveTemplate, o: { song: string; name: strin
 export const cardKey = (p: string) => p.split(/[\\/]/).pop()!.toLowerCase();
 /** 9:16 partner of a card name: 001-x.png → 001-x_9x16.png */
 export const card916 = (p: string) => cardKey(p).replace(/(\.[a-z0-9]+)$/, "_9x16$1");
+
+// ---- Toggles (v0.22): everything on by default, any group or single item can be switched off ----
+export type ToggleItem = { key: string; label: string; group: string; enabled: boolean };
+/** Group a slot / look / effect belongs to (explicit `group`, else a sensible default). */
+export function groupOf(kind: "slot" | "look" | "effect", x: TplSlot | TplLook | TplEffect): string {
+  if (x.group) return x.group;
+  if (kind === "look") return "looks";
+  if (kind === "effect") return (x as TplEffect).type === "burst" ? "bursts" : "settings";
+  return (x as TplSlot).type === "lyric" ? "words" : "base";
+}
+const itemKey = (kind: string, x: { id?: string }, i: number) => x.id ?? `${kind}-${i}`;
+/** True when the template carries any toggle info worth showing a checklist for. */
+export function hasToggles(t: LiveTemplate): boolean {
+  return !!t.toggles || [...t.slots, ...t.looks, ...t.effects].some((x) => x.id != null || x.enabled != null);
+}
+/** Groups (with labels and defaults) and every item, for the import checklist. */
+export function toggleList(t: LiveTemplate): { groups: ToggleItem[]; items: ToggleItem[] } {
+  const items: ToggleItem[] = [];
+  t.slots.forEach((s, i) => items.push({ key: itemKey("slot", s, i), group: groupOf("slot", s), enabled: s.enabled !== false, label: `${s.start.toFixed(2)}s ${s.type === "lyric" ? (s.words ?? "card") : (s.picName ?? "picture " + s.pic)}` }));
+  t.looks.forEach((l, i) => items.push({ key: itemKey("look", l, i), group: groupOf("look", l), enabled: l.enabled !== false, label: `${l.start.toFixed(1)}–${l.end.toFixed(1)}s ${l.name}` }));
+  t.effects.forEach((e, i) => items.push({ key: itemKey("effect", e, i), group: groupOf("effect", e), enabled: e.enabled !== false, label: `${e.t.toFixed(2)}s ${e.type}${e.v != null ? " " + e.v : ""}` }));
+  const tg = Object.entries(t.toggles ?? {}).filter(([, v]) => typeof v === "object") as [string, TplToggle][];
+  const names = new Set<string>([...tg.map(([k]) => k), ...items.map((x) => x.group)]);
+  const groups = [...names].map((k) => { const g = tg.find(([n]) => n === k)?.[1]; return { key: k, group: k, label: g?.label ?? k, enabled: g ? g.enabled !== false : true }; });
+  return { groups, items };
+}
+/**
+ * Apply on/off choices: drops disabled items (item `enabled:false`, its group off, or listed in
+ * `off`), and for a group with on/off substrings (the grade) swaps media names when it is off.
+ * `off` holds group keys and item keys; `on` re-enables keys that the file had switched off.
+ */
+export function applyToggles(t: LiveTemplate, off: Set<string> = new Set(), on: Set<string> = new Set()): LiveTemplate {
+  const tg = (t.toggles ?? {}) as Record<string, TplToggle | string>;
+  const grpOn = (g: string) => { if (off.has(g)) return false; if (on.has(g)) return true; const v = tg[g]; return typeof v === "object" ? v.enabled !== false : true; };
+  const live = (kind: "slot" | "look" | "effect", x: TplSlot | TplLook | TplEffect, i: number) => {
+    const k = itemKey(kind, x, i);
+    if (off.has(k)) return false;
+    if (x.enabled === false && !on.has(k)) return false;
+    return grpOn(groupOf(kind, x));
+  };
+  let slots = t.slots.filter((s, i) => live("slot", s, i));
+  for (const [g, v] of Object.entries(tg)) {
+    if (typeof v !== "object" || !v.on || !v.off || grpOn(g)) continue;
+    const sw = (x?: string) => (x ? x.split(v.on!).join(v.off!) : x);
+    slots = slots.map((s) => ({ ...s, ...(s.picName ? { picName: sw(s.picName) } : {}), ...(s.media ? { media: sw(s.media) } : {}) }));
+  }
+  const pics = { ...t.pictures, names: t.pictures.names.map((n) => { let r = n; for (const [g, v] of Object.entries(tg)) if (typeof v === "object" && v.on && v.off && !grpOn(g)) r = r.split(v.on).join(v.off); return r; }) };
+  return { ...t, pictures: pics, slots, looks: t.looks.filter((l, i) => live("look", l, i)), effects: t.effects.filter((e, i) => live("effect", e, i)) };
+}

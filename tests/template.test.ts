@@ -135,3 +135,40 @@ test("beat cycle keeps stepping through drum-less gaps (riff intro)", () => {
   for (let i = 1; i < s.length; i++) expect(s[i]!).toBeGreaterThan(s[i - 1]!);
   expect(s.filter((t) => t > 20 && t < 21.5).length).toBe(2); // no fill where kicks are dense
 });
+
+import { applyToggles, toggleList, hasToggles } from "../src/template";
+{
+  const base: any = {
+    format: "redacted.liveTemplate", version: 1, app: { name: "redactedLive", version: "0.22.0" }, createdAt: "", fps: 25,
+    song: { name: "s", duration: 10, bpm: 120, grid: { bpm: 120, offset: 0, period: 0.5, perBar: 4 } }, take: { name: "t", seed: 1 },
+    pictures: { count: 1, names: ["a_warm.mp4"] },
+    slots: [
+      { n: 1, start: 0, end: 5, length: 5, startBar: "", endBar: "", pic: 0, picName: "a_warm.mp4", id: "base-1", group: "base" },
+      { n: 2, start: 5, end: 6, length: 1, startBar: "", endBar: "", pic: -1, type: "lyric", card: "cards/w.png", id: "word-1", group: "words" },
+      { n: 3, start: 6, end: 7, length: 1, startBar: "", endBar: "", pic: -1, type: "lyric", card: "cards/h.png", id: "cue-1", group: "cues", enabled: false },
+    ],
+    looks: [{ preset: "color-peel", name: "Color Peel", start: 0, end: 10, startBar: "", id: "look-1" }],
+    effects: [{ type: "burst", t: 6, bar: "", id: "burst-1" }],
+    toggles: { grade: { label: "Warm", enabled: true, on: "_warm.", off: "_raw." }, cues: { label: "Cues", enabled: true } },
+  };
+  test("toggles: lists groups and items, all on unless the file says off", () => {
+    expect(hasToggles(base)).toBe(true);
+    const { groups, items } = toggleList(base);
+    expect(groups.map((g) => g.key).sort()).toEqual(["base", "bursts", "cues", "grade", "looks", "words"]);
+    expect(items.find((i) => i.key === "cue-1")!.enabled).toBe(false);
+  });
+  test("toggles: keeps everything enabled by default and drops enabled:false", () => {
+    const t = applyToggles(base);
+    expect(t.slots.map((s) => s.id)).toEqual(["base-1", "word-1"]);
+    expect(t.looks.length).toBe(1); expect(t.effects.length).toBe(1);
+  });
+  test("toggles: switches groups and single items off, and back on", () => {
+    const t = applyToggles(base, new Set(["words", "bursts", "look-1"]), new Set(["cue-1"]));
+    expect(t.slots.map((s) => s.id)).toEqual(["base-1", "cue-1"]);
+    expect(t.effects.length).toBe(0); expect(t.looks.length).toBe(0);
+  });
+  test("toggles: grade off swaps media names", () => {
+    const t = applyToggles(base, new Set(["grade"]));
+    expect(t.slots[0]!.picName).toBe("a_raw.mp4"); expect(t.pictures.names[0]).toBe("a_raw.mp4");
+  });
+}
