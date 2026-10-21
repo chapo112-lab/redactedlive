@@ -9,7 +9,7 @@ export type HitMap = Record<Band, number[]>;
 /** Per-frame sound levels (5 ms steps, 0..1) so playback never depends on a live analyser. */
 export interface Features { hop: number; bass: Float32Array; mid: Float32Array; hi: Float32Array; energy: Float32Array }
 export interface BeatGrid { bpm: number; offset: number; period: number; perBar: number }
-export interface Analysis { hits: HitMap; feat: Features; peaks: Float32Array; peakHop: number; duration: number; grid: BeatGrid; buffer: AudioBuffer }
+export interface Analysis { hits: HitMap; /** Fast mid-band (250–1200 Hz) picks/strums for ⇄ Alternate. */ strum?: number[]; feat: Features; peaks: Float32Array; peakHop: number; duration: number; grid: BeatGrid; buffer: AudioBuffer }
 
 export function featAt(f: Features, t: number) {
   const i = Math.max(0, Math.min(f.bass.length - 1, Math.round(t / f.hop)));
@@ -103,13 +103,15 @@ export async function analyzeSong(file: Blob, onProgress: (p: number) => void): 
     // Swells: slow attack ignores drum transients; onset needs a sustained rise.
     guitar: onsets(env(3, 0.3, 0.06), 0.4, 1.2, 12, 0.5, 30, 0.06).map((t) => Math.max(0, +(t - 0.04).toFixed(3))), // attack-lag compensation
   };
+  // Strums / riff picks: same guitar band, fast release so back-and-forth strokes each register.
+  const strum = onsets(env(3, 0.04, 0.003), 0.12, 1.0, 2, 0.3, 3, 0.05);
   const norm = (e: Float32Array) => { const so = Float32Array.from(e).sort(), p = so[Math.floor(so.length * 0.97)] || 1e-6; return e.map((v) => Math.min(1, v / p)); };
   const feat: Features = { hop: dtF, bass: norm(env(0, 0.06)), mid: norm(env(3, 0.25)), hi: norm(env(2, 0.05)), energy: norm(env(4, 0.08)) };
   // Waveform peaks (10 ms buckets) for the timeline.
   const peakHop = 0.01, raw = buf.getChannelData(0), per = Math.round(buf.sampleRate * peakHop), np = Math.ceil(raw.length / per), peaks = new Float32Array(np);
   for (let i = 0; i < np; i++) { let m = 0; for (let j = i * per, e = Math.min(raw.length, j + per); j < e; j += 4) { const v = Math.abs(raw[j]!); if (v > m) m = v; } peaks[i] = m; }
   onProgress(1);
-  return { hits: map, feat, peaks, peakHop, duration: buf.duration, grid: beatGrid(map.kick, map.snare), buffer: buf };
+  return { hits: map, strum, feat, peaks, peakHop, duration: buf.duration, grid: beatGrid(map.kick, map.snare), buffer: buf };
 }
 
 /** Walks a hit list along the song clock; handles seeks and loops. */

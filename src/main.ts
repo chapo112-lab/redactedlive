@@ -29,6 +29,7 @@ import { barBeat, cycleSteps } from "./hits";
 import { getSeed, setSeed, reroll } from "./rng";
 import { mountPlayerWindow } from "./playerwin";
 import { loadPulse, savePulse, pulseAt, thinKicks, type PulseSetting } from "./lyricpulse";
+import { riffSections, altHits, altState, maxPerSecond, ease, type AltMode, type Range as AltRange } from "./alternate";
 /** Studio hook: user moves get recorded (or edit the take at the playhead). Bound later. */
 let rec: (type: EvType, v: any) => void = () => {};
 let applying = false;
@@ -528,7 +529,7 @@ async function analyze(f: File) {
   hitMap = null; cursors = null; analysis = null; analyzing = 0; showHits();
   try {
     const an = await analyzeSong(f, (p) => { analyzing = p; showHits(); });
-    analysis = an; const m = an.hits; hitMap = m; onAnalysis(an); cursors = Object.fromEntries(BANDS.map((b) => [b, new HitCursor(m[b])])) as Record<Band, HitCursor>;
+    analysis = an; const m = an.hits; hitMap = m; onAnalysis(an); altRecalc(); cursors = Object.fromEntries(BANDS.map((b) => [b, new HitCursor(m[b])])) as Record<Band, HitCursor>;
   } catch (e) { console.warn("analysis failed", e); }
   analyzing = -1; showHits();
 }
@@ -655,7 +656,14 @@ function renderFrame(nowMs: number) {
 
   // Source: live cam or the current picture.
   let srcTex: WebGLTexture, sw: number, sh: number;
-  if (fwOn && !frozen) {
+  (stats as any).alt = null;
+  if (altDraw(songT)) {
+    altTex ??= tex(gl);
+    gl.bindTexture(gl.TEXTURE_2D, altTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, altCanvas!);
+    srcTex = altTex; sw = altCanvas!.width; sh = altCanvas!.height;
+    (stats as any).alt = altState(alt.hits, songT, alt.pics.length, alt.mode).k;
+  } else if (fwOn && !frozen) {
     if (a.beat) fw.beatTime = beatAt; // detector time, so lag is measured from the real beat
     fw.update(dt, { beat: a.beat, beatLen, mayhem, burst: burstFired });
     fw.draw();
@@ -1118,6 +1126,63 @@ const NUDGE_FX: NudgeFx[] = ["hum", "vibrate", "pulse", "breathe", "shimmer"];
 $("nudge-btn").onclick = () => { const p = $("nudge-pop"); p.hidden = !p.hidden; if (!p.hidden) renderNudges(); };
 $("ng-add").onclick = () => addNudge($<HTMLSelectElement>("ng-fx").value as NudgeFx, +$<HTMLInputElement>("ng-amt").value);
 $("ng-close").onclick = () => ($("nudge-pop").hidden = true);
+
+// ⇄ Alternate: photos trade places on guitar strum / riff hits (src/alternate.ts).
+const alt = { on: false, pics: [] as { img: HTMLImageElement; name: string }[], mode: "split" as AltMode, half: false, where: "auto" as "auto" | "marked", marked: null as AltRange | null, ranges: [] as AltRange[], hits: [] as number[] };
+let altCanvas: HTMLCanvasElement | null = null, altTex: WebGLTexture | null = null;
+function altRecalc() {
+  const g = [...new Set([...(analysis?.strum ?? []), ...(analysis?.hits.guitar ?? [])])].sort((x, y) => x - y), dur = songDur();
+  alt.ranges = alt.where === "marked" ? (alt.marked ? [alt.marked] : []) : riffSections(g, dur, analysis ? { rate: 3, level: { hop: analysis.feat.hop, e: analysis.feat.energy, pct: 0.7 } } : {});
+  alt.hits = altHits(g, alt.ranges, { halfTime: alt.half });
+  const want = Math.max(2, +$<HTMLInputElement>("alt-want").value || 4), n = alt.pics.length;
+  $("alt-add-label").textContent = n >= want ? `Add more photos (${n})` : `Add ${want - n} photo${want - n === 1 ? "" : "s"}` + (n ? ` (${n} of ${want})` : "");
+  const L = Math.ceil(n / 2);
+  $("alt-thumbs").replaceChildren(...alt.pics.map((p, i) => { const im = document.createElement("img"); im.src = p.img.src; im.title = p.name; if (alt.mode === "split") im.className = i < L ? "l" : "r"; return im; }));
+  $<HTMLSelectElement>("alt-where").value = alt.where; $<HTMLSelectElement>("alt-mode").value = alt.mode; $<HTMLInputElement>("alt-half").checked = alt.half;
+  const rs = alt.ranges.map((r) => `${r.a.toFixed(1)}–${r.b.toFixed(1)} s`).join(", ");
+  $("alt-info").textContent = !analysis ? "Load a song first." : !alt.ranges.length ? (alt.where === "auto" ? "No riff sections found. Mark a section and pick Marked section." : "No marked section yet.")
+    : `${alt.where === "auto" ? "Riffs" : "Section"}: ${rs} · ${alt.hits.length} hits · at most ${maxPerSecond(alt.hits)} change${maxPerSecond(alt.hits) === 1 ? "" : "s"} a second` + (alt.mode === "split" && n ? ` · left ${L}, right ${n - L}` : "");
+  $("alt-on").textContent = alt.on ? "Alternate: On" : "Alternate: Off"; $("alt-on").classList.toggle("on", alt.on); $("alt-btn").classList.toggle("on", alt.on);
+}
+async function altAdd(files: File[]) {
+  for (const f of files.filter((x) => /^image\//.test(x.type) || /\.(png|jpe?g|webp|gif)$/i.test(x.name))) {
+    const img = new Image(); img.src = URL.createObjectURL(f); try { await img.decode(); alt.pics.push({ img, name: f.name }); } catch { toast(`Couldn't read ${f.name}`); }
+  }
+  if (alt.pics.length >= 2 && !alt.on && analysis) alt.on = true;
+  altRecalc();
+}
+function altDraw(t: number): boolean {
+  if (!alt.on || alt.pics.length < 2 || t < 0 || !alt.ranges.some((r) => t >= r.a && t < r.b)) return false;
+  altCanvas ??= document.createElement("canvas");
+  const cw = Math.max(2, W), ch = Math.max(2, H); if (altCanvas.width !== cw || altCanvas.height !== ch) { altCanvas.width = cw; altCanvas.height = ch; }
+  const c = altCanvas.getContext("2d")!, v = altState(alt.hits, t, alt.pics.length, alt.mode), e = ease(v.since);
+  const cover = (img: HTMLImageElement, x: number, w: number) => { const s = Math.max(w / img.naturalWidth, ch / img.naturalHeight), dw = img.naturalWidth * s, dh = img.naturalHeight * s; c.save(); c.beginPath(); c.rect(x, 0, w, ch); c.clip(); c.drawImage(img, x + (w - dw) / 2, (ch - dh) / 2, dw, dh); c.restore(); };
+  c.globalAlpha = 1; c.fillStyle = "#000"; c.fillRect(0, 0, cw, ch);
+  if (v.mode === "order") { cover(alt.pics[v.pic]!.img, 0, cw); return true; }
+  const half = cw / 2; cover(alt.pics[v.left]!.img, 0, half); cover(alt.pics[v.right]!.img, half, cw - half);
+  // Spotlight: the side that just got the hit glides up to full, the other settles to 62 % (no flash, no black).
+  const dimL = v.active === "L" ? 0.38 * (1 - e) : v.active === "R" ? 0.38 * e : 0, dimR = v.active === "R" ? 0.38 * (1 - e) : v.active === "L" ? 0.38 * e : 0;
+  c.fillStyle = "#000"; c.globalAlpha = dimL; c.fillRect(0, 0, half, ch); c.globalAlpha = dimR; c.fillRect(half, 0, cw - half, ch); c.globalAlpha = 1;
+  c.fillRect(half - 1, 0, 2, ch);
+  return true;
+}
+$("alt-btn").onclick = () => { const p = $("alt-pop"); p.hidden = !p.hidden; if (!p.hidden) altRecalc(); };
+$("alt-close").onclick = () => ($("alt-pop").hidden = true);
+$("alt-add").onclick = () => { const i = $<HTMLInputElement>("altfile"); i.value = ""; i.click(); };
+$<HTMLInputElement>("altfile").onchange = (e) => { const fl = (e.target as HTMLInputElement).files; if (fl?.length) void altAdd([...fl]); };
+$("alt-clear").onclick = () => { for (const p of alt.pics) URL.revokeObjectURL(p.img.src); alt.pics = []; alt.on = false; altRecalc(); };
+$("alt-want").oninput = () => altRecalc();
+$<HTMLSelectElement>("alt-mode").onchange = (e) => { alt.mode = (e.target as HTMLSelectElement).value as AltMode; altRecalc(); };
+$<HTMLInputElement>("alt-half").onchange = (e) => { alt.half = (e.target as HTMLInputElement).checked; altRecalc(); };
+$<HTMLSelectElement>("alt-where").onchange = (e) => { alt.where = (e.target as HTMLSelectElement).value as "auto" | "marked"; altRecalc(); };
+$("alt-mark").onclick = () => {
+  if (!analysis) { toast("Load a song first."); return; }
+  alt.marked = tl.work ?? (tl.marks.in !== null && tl.marks.out !== null && tl.marks.out > tl.marks.in ? { a: tl.marks.in, b: tl.marks.out } : { a: songNow(), b: Math.min(songDur(), songNow() + 8) });
+  alt.where = "marked"; $<HTMLSelectElement>("alt-where").value = "marked"; altRecalc();
+};
+$("alt-on").onclick = () => { if (alt.pics.length < 2) { toast("Add at least 2 photos first."); return; } alt.on = !alt.on; altRecalc(); };
+(window as any).__alt = { state: () => ({ strums: analysis?.strum?.length ?? 0, on: alt.on, pics: alt.pics.length, mode: alt.mode, half: alt.half, where: alt.where, ranges: alt.ranges, hits: alt.hits, max: maxPerSecond(alt.hits) }),
+  add: altAdd, set: (o: Partial<{ on: boolean; mode: AltMode; half: boolean; where: "auto" | "marked"; marked: AltRange }>) => { Object.assign(alt, o); altRecalc(); }, view: (t: number) => altState(alt.hits, t, alt.pics.length, alt.mode) };
 $<HTMLInputElement>("ng-auto").checked = autoGain;
 $<HTMLInputElement>("ng-auto").onchange = (e) => { autoGain = (e.target as HTMLInputElement).checked; localStorage.setItem("redactedlive.autogain", autoGain ? "1" : "0"); };
 (window as any).__nudge = { add: addNudge, list: () => take?.nudges ?? [], setAutoGain: (v: boolean) => { autoGain = v; } };
