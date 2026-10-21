@@ -6,6 +6,8 @@ import { wordShapes } from "./wordshapes";
 import { analyzeSong, HitCursor, BANDS, featAt, gridBeat, type Band, type HitMap, type Analysis } from "./hits";
 import { combLook, setCombLook } from "./presets/static-comb-look";
 import { applyComb, combDrive, COMB_OFF, type CombState } from "./comb";
+import { EdgeGlitch, EDGE_GLITCH_DEFAULT, type EdgeGlitchState } from "./edgeglitch";
+import { PALETTE_PRESETS, loadPalettes, savePalette, deletePalette, paletteFromFile, pickColor, findPalette } from "./palette";
 import { loadMotion, motionFrame, drawMotion, motionSets, MOTION_OFF, GROUPS, type MotionState } from "./motion";
 import { reseed, rand } from "./rng";
 import { compile, target, freeTargets, pass, draw, tex, type Target } from "./gl";
@@ -714,6 +716,10 @@ function renderFrame(nowMs: number) {
       (stats as any).nudge = nz.fx;
     } else (stats as any).nudge = null;
   }
+  // Edge Glitch (v0.23): outline streaks, before the static so the buzz sits on top
+  if (a.beat) eg.beat(time);
+  out = eg.apply(out, W, H, time, base.t); (stats as any).edgeGlitch = eg.st.on ? eg.maskSource : null;
+  if (eg.st.on && stats.frames % 30 === 0) $("eg-mask").textContent = "subject: " + (eg.maskSource === "segmenter" ? "found (on-device model)" : "quick guess (model loading or offline)");
   // Buzzy static → screen
   const S = progStatic; pass(gl, S, out, null, time);
   gl.uniform1f(S.u("u_amt"), PRESETS[presetIdx]!.clean && !staticOn ? 0 : staticAmt * lerp(0.45, 1.25, mayhem));
@@ -2211,3 +2217,51 @@ tl.onLaneDrag = (dt, done) => {
   let s = 0; for (let i = 0; i < px.length; i += 4) s += px[i]! + px[i + 1]! + px[i + 2]!;
   return +(s / (px.length / 4) / 3).toFixed(3);
 };
+
+// ---- Edge Glitch (v0.23): live outline streaks with a shared palette system ----
+const EG_KEY = "redactedlive.edgeGlitch";
+const eg = new EdgeGlitch(gl, (() => { try { return { ...EDGE_GLITCH_DEFAULT, ...JSON.parse(localStorage.getItem(EG_KEY) || "{}") }; } catch { return { ...EDGE_GLITCH_DEFAULT }; } })());
+const EG_RANGES = ["strength", "gap", "length", "density", "tears", "slivers", "reshuffle", "grad", "srcMix", "cycleRate"] as const;
+function egPaletteOptions() {
+  const sel = $<HTMLSelectElement>("eg-palette"); sel.innerHTML = "";
+  const add = (v: string, l: string) => { const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o); };
+  for (const p of PALETTE_PRESETS) add(p.id, p.name);
+  for (const p of loadPalettes()) add(p.id, "★ " + p.name);
+  add("auto", "Auto (from the picture)"); add("custom", "Custom (swatches)");
+  sel.value = eg.st.palette;
+}
+function egShownColors() { return eg.st.palette === "custom" ? eg.st.custom : eg.st.palette === "auto" ? (eg.auto ?? PALETTE_PRESETS[0]!.colors) : findPalette(eg.st.palette)?.colors ?? PALETTE_PRESETS[0]!.colors; }
+function syncEgUi() {
+  $<HTMLInputElement>("eg-on").checked = eg.st.on;
+  for (const k of EG_RANGES) $<HTMLInputElement>("eg-" + k).value = String(eg.st[k]);
+  $<HTMLSelectElement>("eg-cycle").value = eg.st.cycle; $("eg-rate-row").style.display = eg.st.cycle === "time" ? "" : "none";
+  egPaletteOptions();
+  const c = egShownColors(); for (let i = 0; i < 4; i++) $<HTMLInputElement>("eg-c" + i).value = c[i % c.length]!;
+}
+function setEg(p: Partial<EdgeGlitchState>) { eg.st = { ...eg.st, ...p }; localStorage.setItem(EG_KEY, JSON.stringify(eg.st)); syncEgUi(); }
+const egCustom = (colors: string[]) => setEg({ palette: "custom", custom: colors.slice(0, 6) });
+$("eg-on").onchange = (e) => setEg({ on: (e.target as HTMLInputElement).checked });
+for (const k of EG_RANGES) $("eg-" + k).oninput = (e) => setEg({ [k]: +(e.target as HTMLInputElement).value } as Partial<EdgeGlitchState>);
+$("eg-palette").onchange = (e) => { const v = (e.target as HTMLSelectElement).value; setEg({ palette: v }); };
+$("eg-cycle").onchange = (e) => setEg({ cycle: (e.target as HTMLSelectElement).value as EdgeGlitchState["cycle"] });
+for (let i = 0; i < 4; i++) $("eg-c" + i).oninput = (e) => { const c = egShownColors().slice(0, 4); while (c.length < 4) c.push(c[c.length % Math.max(1, c.length)] ?? "#ffffff"); c[i] = (e.target as HTMLInputElement).value; egCustom(c); };
+$("eg-file").onclick = () => $<HTMLInputElement>("eg-file-in").click();
+$("eg-file-in").onchange = async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) egCustom(await paletteFromFile(f, 4)); };
+$("eg-drop").addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
+$("eg-drop").addEventListener("drop", async (e) => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer?.files?.[0]; if (f && f.type.startsWith("image/")) { egCustom(await paletteFromFile(f, 4)); toast("Palette taken from " + f.name, true); } });
+let egPicking = 0;
+$("eg-pick").onclick = () => { egPicking = 1; toast("Eyedropper: click the frame (up to 4 colours, Esc to stop)", true); canvas.style.cursor = "crosshair"; };
+canvas.addEventListener("click", (e) => {
+  if (!egPicking) return; e.stopPropagation(); e.preventDefault();
+  const r = canvas.getBoundingClientRect(), x = Math.round(((e.clientX - r.left) / r.width) * W), y = Math.round((1 - (e.clientY - r.top) / r.height) * H);
+  const buf = new Uint8Array(5 * 5 * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.readPixels(Math.max(0, x - 2), Math.max(0, y - 2), 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  const c = egPicking === 1 ? [] : egShownColors().slice(0, egPicking - 1);
+  c.push(pickColor(buf, 5, 5, 2, 2, 2)); egCustom(c);
+  egPicking = egPicking >= 4 ? 0 : egPicking + 1; if (!egPicking) canvas.style.cursor = "";
+}, true);
+addEventListener("keydown", (e) => { if (e.key === "Escape" && egPicking) { egPicking = 0; canvas.style.cursor = ""; } });
+$("eg-save").onclick = () => { const n = prompt("Name this palette")?.trim(); if (!n) return; const p = savePalette(n, egShownColors()); setEg({ palette: p.id }); };
+$("eg-del").onclick = () => { const p = loadPalettes().find((x) => x.id === eg.st.palette); if (!p) { toast("Pick a saved (★) palette to delete", true); return; } deletePalette(p.name); setEg({ palette: "edge" }); };
+syncEgUi();
+(window as any).__edgeGlitch = { set: (p: Partial<EdgeGlitchState>) => setEg(p), get: () => ({ ...eg.st, mask: eg.maskSource, auto: eg.auto }) };
