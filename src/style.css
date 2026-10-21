@@ -182,3 +182,9 @@ button.big-tpl:hover,select.big-tpl:hover{background:#ff2bd6;color:#000}
 #cl-head button{padding:0 6px;cursor:pointer}
 #cl-body{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 #cl-tune.min #cl-body{display:none}
+
+#alt-pop{position:fixed;right:16px;top:70px;width:440px;max-height:75vh;overflow:auto;z-index:9996;background:#11131a;border:1px solid #2c3550;border-radius:12px;box-shadow:0 10px 40px #000c}
+#alt-pop[hidden]{display:none!important}
+#alt-pop .ng-add-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.alt-thumbs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0}.alt-thumbs img{width:64px;height:64px;object-fit:cover;border-radius:6px;border:2px solid #2c3550}.alt-thumbs img.l{border-color:#3d7bff}.alt-thumbs img.r{border-color:#ff3d5a}
+#alt-btn.on,#alt-on.on{outline:2px solid #3d7bff}

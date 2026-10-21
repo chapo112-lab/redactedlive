@@ -61,7 +61,7 @@ button.big-tpl:hover,select.big-tpl:hover{background:rgba(60,200,240,.3);color:#
 #export-dlg,#cards-dlg{background:linear-gradient(180deg,var(--b-panel),var(--b-night));border-color:var(--b-line);color:var(--b-silver)}
 #kp-float{border-color:var(--b-cyan-dim);background:var(--b-night)}
 #kp-float .kp-bar{background:linear-gradient(180deg,var(--b-panel),var(--b-deep));color:var(--b-ice)}
-#clip-panel,#nudge-pop,#motion-pop{background:var(--b-night);border-color:var(--b-line)}
+#clip-panel,#nudge-pop,#motion-pop,#alt-pop{background:var(--b-night);border-color:var(--b-line)}
 #clip-panel{bottom:calc(var(--b-bumper) + 8px)}
 #kp-float{bottom:calc(var(--b-bumper) + 8px)}
 #toast{bottom:calc(var(--b-bumper) + 18px);background:var(--b-panel);border-color:var(--b-cyan-dim)}

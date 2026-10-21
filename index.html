@@ -40,7 +40,7 @@
         <button id="rec" title="Record your moves as a take (R)">● REC</button><button id="export" class="primary" title="Export MP4 (Shift+E, or ⌘/Ctrl-E)">⬇ Export MP4</button>
         <select id="take-sel" title="Takes for this song"></select>
         <button id="reroll" class="ghost" title="New random variation for this take">🎲 Re-roll</button>
-        <button id="motion-btn" class="ghost" title="Motion Path: the picture steps along a path on the beat (U on/off · G call-up group · J path · T free play; numpad 1–9 = spots while on)">〽 Motion</button><button id="loop" class="ghost" title="Loop the work area">⟲ Loop</button><button id="nudge-btn" class="ghost" title="Nudge regions: gentle effects for quiet parts (and quiet-part auto-gain)">〰 Nudge</button>
+        <button id="motion-btn" class="ghost" title="Motion Path: the picture steps along a path on the beat (U on/off · G call-up group · J path · T free play; numpad 1–9 = spots while on)">〽 Motion</button><button id="loop" class="ghost" title="Loop the work area">⟲ Loop</button><button id="nudge-btn" class="ghost" title="Nudge regions: gentle effects for quiet parts (and quiet-part auto-gain)">〰 Nudge</button><button id="alt-btn" class="ghost" title="Alternate: photos trade places on guitar strum / riff hits (never more than 2 changes a second)">⇄ Alternate</button>
         <button id="undo" class="ghost" title="Undo (⌘/Ctrl-Z)">↶</button><button id="redo" class="ghost" title="Redo (⇧⌘Z / Ctrl-Y)">↷</button>
         <div id="clock">0:00:00</div>
         <span id="sel-info" hidden></span>
@@ -127,6 +127,23 @@
 <input id="cardsdir" class="vh" type="file" webkitdirectory multiple />
 <input id="cardsfiles" class="vh" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed,image/*,.png,.jpg,.jpeg,.webp,.json" />
 <div id="toast" hidden></div>
+<div id="alt-pop" hidden>
+  <div class="cp-head"><b>⇄ Alternate</b><span style="flex:1"></span><button id="alt-close" class="ghost">✕</button></div>
+  <div style="padding:6px 10px">
+    <div class="ng-add-row"><button id="alt-add" class="big-tpl">＋ <span id="alt-add-label">Add 4 photos</span></button>
+      <label class="small">Photos <input id="alt-want" type="number" min="2" max="12" value="4" style="width:3.5em"></label>
+      <button id="alt-clear" class="ghost">Clear</button></div>
+    <div id="alt-thumbs" class="alt-thumbs"></div>
+    <div class="ng-add-row"><select id="alt-mode"><option value="split" selected>Left / right split</option><option value="order">Set order (full frame)</option></select>
+      <label class="small"><input type="checkbox" id="alt-half"> Half-time</label></div>
+    <div class="ng-add-row"><select id="alt-where"><option value="auto" selected>Auto-detect riffs</option><option value="marked">Marked section</option></select>
+      <button id="alt-mark" class="ghost" title="Use the WORK-strip selection, else I→O, else 8 s from the playhead">Use marked section</button></div>
+    <div id="alt-info" class="dim small"></div>
+    <div class="ng-add-row"><button id="alt-on" class="big-tpl">Alternate: Off</button></div>
+    <div class="dim small">Hits come from the guitar/mid band (250–1200 Hz). Changes closer than 0.5 s are merged, so it never goes over 2 a second. The light side glides over; nothing flashes.</div>
+  </div>
+</div>
+<input id="altfile" class="vh" type="file" multiple accept="image/*,.png,.jpg,.jpeg,.webp" />
 <div id="nudge-pop" hidden>
   <div class="cp-head"><b>〰 Nudge regions</b><span style="flex:1"></span><button id="ng-close" class="ghost">✕</button></div>
   <div class="ng-add-row"><select id="ng-fx"><option>hum</option><option>vibrate</option><option>pulse</option><option selected>breathe</option><option>shimmer</option></select>
