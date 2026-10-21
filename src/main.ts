@@ -211,7 +211,11 @@ function toast(msg: string, ok = false) {
 (window as any).__toast = toast;
 async function addFiles(files: FileList | File[]) {
   const list = [...files]; remember(list);
-  let imgs = list.filter(isImage); const songs = list.filter((f) => isAudio(f) && !isImage(f));
+  let imgs = list.filter(isImage);
+  // v0.22.1: .mp4/.mov/.webm are video clips (pictures), never the song. Before this, a template's clip
+  // slots went through here, the first clip replaced the song, and the 0.5 s clip looped forever.
+  const vids = list.filter((f) => isVideo(f) && !isImage(f));
+  const songs = list.filter((f) => isAudio(f) && !isImage(f) && !vids.includes(f));
   // Lyric card files (named like the take's cards) go to the lyric lane, never into the pictures.
   const cardNames = lyricCardNames();
   const cards = imgs.filter((f) => cardNames.has(cardKey(f.name)));
@@ -223,6 +227,7 @@ async function addFiles(files: FileList | File[]) {
     const m = `Kept ${cardLike.length} lyric card pictures aside — they go onto the LYRICS lane when you load the template (🎁 Presets or 📥 Import Template).`; status(m); toast(m, true);
   }
   for (const f of imgs) { try { const p = await makePic(f, URL.createObjectURL(f)); p.name = f.name; await animateGif(p, f); pics.push(p); } catch { const m = `⚠ Couldn't read ${f.name}. If it's in Google Drive, right-click it › Make available offline, then add it again.`; status(m); toast(m); } }
+  for (const f of vids) { const p = await makeVideoPic(f); if (p) pics.push(p); }
   if (!cur && pics.length) cur = pics[0]!;
   if (songs[0]) await startFile(songs[0]);
   refreshSprites();
