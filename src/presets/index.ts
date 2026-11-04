@@ -17,9 +17,10 @@ import { SINGLES, NESTED } from "./singles";
 import { microChroma, scanBreathe, grainShimmer, edgePeelDrift, vocalSwell } from "./comfort-glitches";
 import { prismRadialStatic, radialShakeWild, staticMeltdown } from "./breakout-looks";
 import { cleanStory } from "./clean-story";
+import { redactedGlitch } from "./redacted-glitch";
 
 export const PRESETS: Preset[] = [
-  ghostPeel, prismRadialStatic, electricEdge, holoDrift, staticPhantom, staticCombLook, neonEcho,
+  redactedGlitch, ghostPeel, prismRadialStatic, electricEdge, holoDrift, staticPhantom, staticCombLook, neonEcho,
   hardContrastGhost, colorPeel, radialShakeWild, staticMeltdown, softFlash,
   makeCombo("combo-phantom-edge", "Static Phantom + Electric Edge", "Bounces between Static Phantom and Electric Edge on the beat, with both blended underneath.", staticPhantom, electricEdge),
   makeCombo("combo-holo-ghost", "Holo Drift + Ghost Peel", "Bounces between Holo Drift and Ghost Peel on the beat, with both blended underneath.", holoDrift, ghostPeel),
@@ -29,10 +30,11 @@ export const PRESETS: Preset[] = [
 ];
 
 /** Starred presets: pinned first on the board with a ⭐, ahead of everything else. */
-export const STARRED = new Set<string>(["soft-flash"]);
+export const STARRED = new Set<string>(["redacted-glitch", "soft-flash"]);
 
 /** Board tile art: an emoji plus a two-color animated gradient. */
 export const ICONS: Record<string, { emoji: string; a: string; b: string }> = {
+  "redacted-glitch": { emoji: "⬛", a: "#120018", b: "#ff2bd6" },
   "clean-story": { emoji: "📖", a: "#0f1d33", b: "#7fe3ff" },
   "ghost-peel": { emoji: "👻", a: "#00e5ff", b: "#ff2bd6" },
   "prism-radial-static": { emoji: "🌈", a: "#ff3d9a", b: "#00d5ee" },

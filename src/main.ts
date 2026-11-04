@@ -6,7 +6,7 @@ import { wordShapes } from "./wordshapes";
 import { analyzeSong, HitCursor, BANDS, featAt, gridBeat, type Band, type HitMap, type Analysis } from "./hits";
 import { combLook, setCombLook } from "./presets/static-comb-look";
 import { applyComb, combDrive, COMB_OFF, type CombState } from "./comb";
-import { EdgeGlitch, EDGE_GLITCH_DEFAULT, type EdgeGlitchState } from "./edgeglitch";
+import { EdgeGlitch, EDGE_GLITCH_DEFAULT, REDACTED_GLITCH_SIGNATURE, type EdgeGlitchState } from "./edgeglitch";
 import { PALETTE_PRESETS, loadPalettes, savePalette, deletePalette, paletteFromFile, pickColor, findPalette } from "./palette";
 import { loadMotion, motionFrame, drawMotion, motionSets, MOTION_OFF, GROUPS, type MotionState } from "./motion";
 import { reseed, rand } from "./rng";
@@ -716,7 +716,7 @@ function renderFrame(nowMs: number) {
       (stats as any).nudge = nz.fx;
     } else (stats as any).nudge = null;
   }
-  // Edge Glitch (v0.23): outline streaks, before the static so the buzz sits on top
+  // REDACTED Glitch (v0.24): Edge Spark + bar slices + hidden word, before the static
   if (a.beat) eg.beat(time);
   out = eg.apply(out, W, H, time, base.t); (stats as any).edgeGlitch = eg.st.on ? eg.maskSource : null;
   if (eg.st.on && stats.frames % 30 === 0) $("eg-mask").textContent = "subject: " + (eg.maskSource === "segmenter" ? "found (on-device model)" : "quick guess (model loading or offline)");
@@ -850,6 +850,8 @@ function setPreset(i: number) {
   renderBoard();
   if (PRESETS[presetIdx]!.id !== "static-comb") $("cl-tune").hidden = true;
   else if (before !== presetIdx || !clClosedFor) { $("cl-tune").hidden = false; clClosedFor = false; placeCombPanel(); }
+  // Signature board tile turns on REDACTED Glitch with the approved dials.
+  if (PRESETS[presetIdx]!.id === "redacted-glitch") setEg({ ...REDACTED_GLITCH_SIGNATURE });
 }
 // v0.17.3: Static Comb look panel: ✕ / Esc close, – collapse, drag to move (position saved), kept clear of the
 // bottom-right controls (clamped to the window; default top-left of the stage).
@@ -2218,10 +2220,10 @@ tl.onLaneDrag = (dt, done) => {
   return +(s / (px.length / 4) / 3).toFixed(3);
 };
 
-// ---- Edge Glitch (v0.23): live outline streaks with a shared palette system ----
+// ---- REDACTED Glitch (v0.24): Edge Spark + bars + hidden word + shared palette ----
 const EG_KEY = "redactedlive.edgeGlitch";
 const eg = new EdgeGlitch(gl, (() => { try { return { ...EDGE_GLITCH_DEFAULT, ...JSON.parse(localStorage.getItem(EG_KEY) || "{}") }; } catch { return { ...EDGE_GLITCH_DEFAULT }; } })());
-const EG_RANGES = ["strength", "gap", "length", "density", "tears", "slivers", "reshuffle", "grad", "srcMix", "cycleRate"] as const;
+const EG_RANGES = ["strength", "gap", "length", "density", "tears", "slivers", "reshuffle", "grad", "srcMix", "cycleRate", "amount", "barCount", "barLen", "rgbOffset", "flicker", "hiddenStrength"] as const;
 function egPaletteOptions() {
   const sel = $<HTMLSelectElement>("eg-palette"); sel.innerHTML = "";
   const add = (v: string, l: string) => { const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o); };
@@ -2235,6 +2237,9 @@ function syncEgUi() {
   $<HTMLInputElement>("eg-on").checked = eg.st.on;
   for (const k of EG_RANGES) $<HTMLInputElement>("eg-" + k).value = String(eg.st[k]);
   $<HTMLSelectElement>("eg-cycle").value = eg.st.cycle; $("eg-rate-row").style.display = eg.st.cycle === "time" ? "" : "none";
+  $<HTMLInputElement>("eg-beatSync").checked = eg.st.beatSync;
+  $<HTMLInputElement>("eg-anywhere").checked = eg.st.anywhere;
+  $<HTMLInputElement>("eg-reveal").checked = eg.st.reveal;
   egPaletteOptions();
   const c = egShownColors(); for (let i = 0; i < 4; i++) $<HTMLInputElement>("eg-c" + i).value = c[i % c.length]!;
 }
@@ -2242,6 +2247,10 @@ function setEg(p: Partial<EdgeGlitchState>) { eg.st = { ...eg.st, ...p }; localS
 const egCustom = (colors: string[]) => setEg({ palette: "custom", custom: colors.slice(0, 6) });
 $("eg-on").onchange = (e) => setEg({ on: (e.target as HTMLInputElement).checked });
 for (const k of EG_RANGES) $("eg-" + k).oninput = (e) => setEg({ [k]: +(e.target as HTMLInputElement).value } as Partial<EdgeGlitchState>);
+$("eg-beatSync").onchange = (e) => setEg({ beatSync: (e.target as HTMLInputElement).checked });
+$("eg-anywhere").onchange = (e) => setEg({ anywhere: (e.target as HTMLInputElement).checked });
+$("eg-reveal").onchange = (e) => setEg({ reveal: (e.target as HTMLInputElement).checked });
+$("eg-signature").onclick = () => { setEg({ ...REDACTED_GLITCH_SIGNATURE }); toast("Signature REDACTED Glitch", true); };
 $("eg-palette").onchange = (e) => { const v = (e.target as HTMLSelectElement).value; setEg({ palette: v }); };
 $("eg-cycle").onchange = (e) => setEg({ cycle: (e.target as HTMLSelectElement).value as EdgeGlitchState["cycle"] });
 for (let i = 0; i < 4; i++) $("eg-c" + i).oninput = (e) => { const c = egShownColors().slice(0, 4); while (c.length < 4) c.push(c[c.length % Math.max(1, c.length)] ?? "#ffffff"); c[i] = (e.target as HTMLInputElement).value; egCustom(c); };

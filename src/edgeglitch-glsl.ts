@@ -19,6 +19,8 @@ uniform float u_slivers;
 uniform float u_seed;
 uniform float u_grad;
 uniform float u_srcMix;
+uniform float u_anywhere;
+uniform float u_rgbBoost;
 uniform vec3 u_pal[6];
 uniform int u_palN;
 float eg_h(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -54,7 +56,7 @@ void main() {
   float sb = eg_h(vec2(srow, u_seed + 11.0));
   float clump = eg_noise(px.y / (60.0 * s) + u_seed);
   if (inBand > 0.5 && u_slivers > 0.0 && sb < 0.35 * u_density * u_slivers * (0.5 + u_strength) * (0.4 + 1.2 * clump)) {
-    float dx = (3.0 + eg_h(vec2(srow, u_seed + 5.0)) * 30.0 * s * (0.3 + u_strength)) / R.x;
+    float dx = (3.0 + eg_h(vec2(srow, u_seed + 5.0)) * 30.0 * s * (0.3 + u_strength) * (0.55 + 0.9 * u_rgbBoost)) / R.x;
     o.r = texture(u_texture, v_uv - vec2(dx, 0.0)).r;
     o.b = texture(u_texture, v_uv + vec2(dx, 0.0)).b;
   }
@@ -87,6 +89,17 @@ void main() {
       // Some rows carry the picture's own colour from the outline instead of the palette.
       if (r3 > 1.0 - u_srcMix) col = texture(u_texture, v_uv + vec2(side * D / R.x, 0.0)).rgb;
       glow = max(glow, col * fade * (tear ? 1.0 : 0.95));
+    }
+  }
+  // Anywhere mode: sparse full-frame RGB hairlines (kept quieter than edge band).
+  if (u_anywhere > 0.5 && u_slivers > 0.0) {
+    float sh2 = max(1.0, 2.0 * s);
+    float srow2 = floor(px.y / sh2);
+    float sb2 = eg_h(vec2(srow2, u_seed + 41.0));
+    if (sb2 < 0.045 * u_density * u_slivers * (0.35 + u_strength)) {
+      float dx2 = (2.0 + eg_h(vec2(srow2, u_seed + 7.0)) * (8.0 + 20.0 * u_rgbBoost) * s) / R.x;
+      o.r = texture(u_texture, v_uv - vec2(dx2, 0.0)).r;
+      o.b = texture(u_texture, v_uv + vec2(dx2, 0.0)).b;
     }
   }
   o = 1.0 - (1.0 - o) * (1.0 - glow);
