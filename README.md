@@ -13,6 +13,8 @@ cd "/Users/chapo/Desktop/Claude Projects/redactedlive" && git pull && bun instal
 ```
 Opens http://localhost:4703.
 
+v0.26.0: **Change picture on real hits.** New **Change picture on** selector under the Pads (Kick / Snare / Hi-hat / Any hit / Every beat / Every bar) with Sensitivity + Min gap. Hit modes cut on detected onsets only — no metronome fill between sparse kicks. Live and export share the same cut timeline. HUD counter stays visible whenever Beat cycle is on (`Kick · pic N · ×count`; click to toggle the stage flash). Edge Glitch beat-sync has the same hit choices.
+
 v0.25.0: **GIF beat cuts land instantly.** Animated GIFs in the picture pool are decoded and fully warmed onto the GPU up front (frame 0 at load, the rest in the background). Beat cycle swaps by index — no reload on the cut — and each GIF keeps animating. HUD shows a brief stage flash + `pic N · ×count` on every cut (click the counter to toggle). Pad: **🔁 Beat cycle**.
 
 v0.24.0: **⬛ REDACTED Glitch** (Signature). Edge Spark streaks stay as they were; on top sit ~5 short thick horizontal RGB-split bars (18–40 px @1080, never full-width) with a soft flicker (≤2.5 Hz) and a faint hidden "REDACTED" clipped inside the bar bands. Live dials: amount, bar count, bar length, RGB offset, flicker, beat sync, edges vs anywhere, hidden-word strength, reveal. Board tile **REDACTED Glitch ⭐** (and the Signature button) apply the approved look. Edge Glitch panel is retitled REDACTED Glitch.

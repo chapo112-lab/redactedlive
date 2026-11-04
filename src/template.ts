@@ -47,9 +47,10 @@ export interface LiveTemplate {
 export interface CutCtx {
   duration: number;
   picCount: number;
-  /** Beat times the beat cycle steps on for a hits mode. */
+  /** Beat / hit times the picture cycle steps on for a hits / pic-on mode. */
   beats(hits: string): number[];
-  swapEvery(mayhem: number): number;
+  /** How many triggers per picture cut. Optional hits mode lets kick/snare use every=1. */
+  swapEvery(mayhem: number, hits?: string): number;
 }
 
 export const r3 = (x: number) => Math.round(x * 1000) / 1000;
@@ -66,7 +67,7 @@ export function picAt(take: Take, t: number, ctx: CutCtx): number {
   const cycling = st.cycle && !st.bloom && pool.length > 1;
   if (!cycling) return st.held[0] ?? st.pic;
   const at = Math.max(0, lastPicEvent(take, t)), a = stateAt(take, at);
-  const n = Math.floor(countIn(ctx.beats(st.hits), at, t) / ctx.swapEvery(st.mayhem));
+  const n = Math.floor(countIn(ctx.beats(st.hits), at, t) / ctx.swapEvery(st.mayhem, st.hits));
   const i0 = Math.max(0, pool.indexOf(a.pic));
   return pool[((i0 + n) % pool.length + pool.length) % pool.length]!;
 }

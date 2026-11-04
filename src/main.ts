@@ -28,7 +28,11 @@ import { buildProject, projectFileName } from "./moshproject";
 import type { NudgeFx } from "./take";
 import { onsetEnvelope, monoOf, envToB64, envFromB64, findShift } from "./align";
 import { lyricAt, lyricHold, shiftLyrics, stateAt, lastEventT, punch, sortEvents, newId, loadTakes, saveTakes, type Take, type Ev, type EvType, type LookState } from "./take";
-import { barBeat, cycleSteps } from "./hits";
+import { barBeat } from "./hits";
+import {
+  PIC_TRIGGERS, PIC_TRIGGER_LABEL, buildPicTimes, picSwapEvery, picTriggerFromHits, hitsFromPicTrigger,
+  isPicTrigger, type PicTrigger,
+} from "./piccycle";
 import { getSeed, setSeed, reroll } from "./rng";
 import { mountPlayerWindow } from "./playerwin";
 import { loadPulse, savePulse, pulseAt, thinKicks, type PulseSetting } from "./lyricpulse";
@@ -555,6 +559,39 @@ function showHits() {
 }
 hitsBtn.onclick = () => { hitMode = HIT_MODES[(HIT_MODES.indexOf(hitMode) + 1) % HIT_MODES.length]!; localStorage.setItem("redactedlive.hits", hitMode); showHits(); rec("hits", hitMode); };
 showHits();
+
+// ---------- Change picture on: real onsets (kick/snare/hi-hat/any) or grid (beat/bar) ----------
+let picTrigger: PicTrigger = (() => {
+  const s = localStorage.getItem("redactedlive.picOn") || "";
+  if (isPicTrigger(s)) return s;
+  return picTriggerFromHits(hitMode);
+})();
+let picSens = Math.max(0, Math.min(1, +(localStorage.getItem("redactedlive.picSens") ?? 0.85)));
+let picMinGap = Math.max(0.02, Math.min(1, +(localStorage.getItem("redactedlive.picMinGap") ?? 0.08)));
+function showPicOn() {
+  const sel = $<HTMLSelectElement>("pic-on");
+  if (sel && sel.value !== picTrigger) sel.value = picTrigger;
+  const lab = PIC_TRIGGER_LABEL[picTrigger];
+  $("pad-cycle").title = `Cycle pictures on ${lab} (C). GIFs stay preloaded so the cut is instant.`;
+  const hint = $("pic-on-hint");
+  if (hint) hint.textContent = picTrigger === "beat" || picTrigger === "bar"
+    ? `${lab} (tempo grid)`
+    : `${lab} · real hits · gap ${picMinGap.toFixed(2)}s · sens ${Math.round(picSens * 100)}%`;
+  syncSwapHud();
+}
+function setPicTrigger(t: PicTrigger, record = true) {
+  picTrigger = t;
+  localStorage.setItem("redactedlive.picOn", t);
+  // Keep take.hits in sync so export/template use the same timeline.
+  const h = hitsFromPicTrigger(t);
+  if (HIT_MODES.includes(h as HitMode) || h === "beat" || h === "bar" || h === "cymbal" || h === "all") {
+    if (HIT_MODES.includes(h as HitMode)) { hitMode = h as HitMode; localStorage.setItem("redactedlive.hits", hitMode); showHits(); }
+  }
+  stepCache.clear();
+  showPicOn();
+  if (record) rec("hits", hitsFromPicTrigger(t));
+}
+
 async function analyze(f: File) {
   hitMap = null; cursors = null; analysis = null; analyzing = 0; showHits();
   try {
@@ -582,6 +619,12 @@ function songHit(): boolean | null {
   return true;
 }
 (window as any).__hits = () => ({ mode: hitMode, analyzing, map: hitMap, log: hitLog, grid: analysis?.grid ?? null });
+(window as any).__picOn = () => ({ trigger: picTrigger, sens: picSens, minGap: picMinGap, times: analysis ? stepsFor(picTrigger) : [], swaps: swapShown });
+(window as any).__setPicOn = (t: PicTrigger, o?: { sens?: number; minGap?: number }) => {
+  if (o?.sens != null) { picSens = o.sens; localStorage.setItem("redactedlive.picSens", String(picSens)); }
+  if (o?.minGap != null) { picMinGap = o.minGap; localStorage.setItem("redactedlive.picMinGap", String(picMinGap)); }
+  setPicTrigger(t, false);
+};
 (window as any).__seekTo = (t: number) => { if (audio.el) { audio.el.currentTime = t; void audio.el.play(); } };
 (window as any).__setHits = (m: HitMode) => { hitMode = m; showHits(); hitLog.length = 0; };
 
@@ -619,7 +662,7 @@ let staticAmt = 0.5, staticOn = false, crackle = 0, buzz = 0, sBurst = 0, hiS = 
 let midS = 0, beatLen = 0.5, lastBeatMs = 0;
 let hit = 0, burst = 0, burstFired = false, bassS = 0, energyS = 0, zoom = 1;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const swapEvery = (m: number) => (m < 0.2 ? 8 : m < 0.5 ? 4 : m < 0.8 ? 2 : 1);
+const swapEvery = (m: number, hits?: string) => picSwapEvery(picTriggerFromHits(hits ?? hitsFromPicTrigger(picTrigger)), m);
 
 // ---------- Frame loop ----------
 const perf = new FrameTimer(240);
@@ -743,7 +786,17 @@ function renderFrame(nowMs: number) {
     } else (stats as any).nudge = null;
   }
   // REDACTED Glitch (v0.24): Edge Spark + bar slices + hidden word, before the static
-  if (a.beat) eg.beat(time);
+  {
+    const egSel = $<HTMLSelectElement>("eg-picOn");
+    const egTrig = (egSel && isPicTrigger(egSel.value) ? egSel.value : "kick") as PicTrigger;
+    if (eg.st.beatSync && analysis && songT >= 0) {
+      const times = stepsFor(egTrig);
+      const prevT = offline ? offPrev : songT - Math.max(dt, 1 / 120);
+      if (countIn(times, prevT, songT) > 0) eg.beat(time);
+    } else if (a.beat) {
+      eg.beat(time);
+    }
+  }
   out = eg.apply(out, W, H, time, base.t); (stats as any).edgeGlitch = eg.st.on ? eg.maskSource : null;
   if (eg.st.on && stats.frames % 30 === 0) $("eg-mask").textContent = "subject: " + (eg.maskSource === "segmenter" ? "found (on-device model)" : "quick guess (model loading or offline)");
   // Buzzy static → screen
@@ -932,7 +985,7 @@ const actions: Record<string, () => void> = {
   next: () => queueStep(1),
   shuffle: () => { const l = pool(); if (l.length > 1) { let p = cur; while (p === cur) p = l[Math.floor(rand() * l.length)]!; cur = p; renderThumbs(); recPic(); } flash("pad-shuffle"); },
   burst: () => { rec("burst", 1); burst = 1; burstFired = true; if (PRESETS[presetIdx]!.beatZoom) zoom = 1.06; flash("pad-burst"); },
-  cycle: () => { beatCycle = !beatCycle; $("pad-cycle").classList.toggle("on", beatCycle); rec("cycle", beatCycle); },
+  cycle: () => { beatCycle = !beatCycle; $("pad-cycle").classList.toggle("on", beatCycle); syncSwapHud(); rec("cycle", beatCycle); },
   static: () => { staticOn = !staticOn; $("pad-static").classList.toggle("on", staticOn); rec("static", staticOn); },
   cam: () => void toggleCam(),
   full: () => { const s = $("stage"); document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen(); },
@@ -1234,14 +1287,33 @@ clipInput.onchange = () => { if (clipInput.files?.length) { fromClipBtn = true; 
 $("kp-float-btn").onclick = () => toggleFloatingKeypad();
 (window as any).__keypad = { triggerSlot, kpCmd, slotLooks, get quantize() { return quantize; }, get pending() { return pendingLook; }, get step() { return pendingStep; } };
 $("pad-cycle").classList.toggle("on", beatCycle);
-$("pad-cycle").title = "Cycle pictures on the beat (C). GIFs stay preloaded so the cut is instant.";
+{
+  const sel = $<HTMLSelectElement>("pic-on");
+  if (sel) {
+    sel.innerHTML = PIC_TRIGGERS.map((t) => `<option value="${t}">${PIC_TRIGGER_LABEL[t]}</option>`).join("");
+    sel.value = picTrigger;
+    sel.onchange = () => setPicTrigger(sel.value as PicTrigger);
+  }
+  const sens = $<HTMLInputElement>("pic-sens");
+  if (sens) {
+    sens.value = String(picSens);
+    sens.oninput = () => { picSens = +sens.value; localStorage.setItem("redactedlive.picSens", String(picSens)); stepCache.clear(); showPicOn(); };
+  }
+  const gap = $<HTMLInputElement>("pic-gap");
+  if (gap) {
+    gap.value = String(picMinGap);
+    gap.oninput = () => { picMinGap = +gap.value; localStorage.setItem("redactedlive.picMinGap", String(picMinGap)); stepCache.clear(); showPicOn(); };
+  }
+  showPicOn();
+}
 { const el = $("swapn");
-  el.hidden = true; // shown on first cut when flash is on
   el.onclick = () => {
     showSwapFlash = !showSwapFlash; localStorage.setItem("redactedlive.showSwaps", showSwapFlash ? "1" : "0");
-    el.hidden = !showSwapFlash; $("phone").classList.remove("swapflash");
-    toast(showSwapFlash ? "Swap flash ON — watch the stage edge + counter on each picture cut" : "Swap flash OFF", true);
+    $("phone").classList.remove("swapflash");
+    syncSwapHud();
+    toast(showSwapFlash ? "Swap flash ON — stage edge + counter light on each picture cut" : "Swap flash OFF", true);
   };
+  syncSwapHud();
 }
 for (const k of Object.keys(actions)) $("pad-" + k).addEventListener("click", actions[k]!);
 $("mic").onclick = startMic;
@@ -1344,7 +1416,7 @@ const tl = new Timeline({
 /** Current look as a state snapshot. */
 function lookNow(): LookState {
   return { preset: PRESETS[presetIdx]!.id, pic: cur ? pics.indexOf(cur) : 0, held: held.map((x) => pics.indexOf(x)), freeze: frozen, static: staticOn,
-    mayhem, cycle: beatCycle, bloom: fwOn, hits: hitMode };
+    mayhem, cycle: beatCycle, bloom: fwOn, hits: hitsFromPicTrigger(picTrigger) };
 }
 /** Put the look into a state without recording anything. */
 function applyLook(st: LookState) {
@@ -1360,6 +1432,10 @@ function applyLook(st: LookState) {
     if (Math.abs(st.mayhem - mayhem) > 1e-4) { mayhem = st.mayhem; mh.value = String(Math.round(mayhem * 100)); $("mayhem-val").textContent = mh.value; }
     if (st.cycle !== beatCycle) { beatCycle = st.cycle; $("pad-cycle").classList.toggle("on", beatCycle); }
     if (st.hits !== hitMode && HIT_MODES.includes(st.hits as HitMode)) { hitMode = st.hits as HitMode; showHits(); }
+    {
+      const pt = picTriggerFromHits(st.hits);
+      if (pt !== picTrigger) { picTrigger = pt; localStorage.setItem("redactedlive.picOn", pt); stepCache.clear(); showPicOn(); }
+    }
   } finally { applying = false; }
 }
 
@@ -1367,19 +1443,26 @@ function applyLook(st: LookState) {
 let anchor = { t: 0, pic: 0 };
 const songCycle = () => songMode() && beatCycle && !camOn && !fwOn && pool().length > 1;
 const stepCache = new Map<string, number[]>(); let stepFor: Analysis | null = null;
-/** Beat-cycle steps for a hits mode (drum hits + grid beats in drum-less gaps), cached per song. */
+/** Picture-cut times for a trigger mode. Hit modes = real onsets (no metronome fill). */
 function stepsFor(m: string): number[] {
   const an = analysis!; if (stepFor !== an) { stepCache.clear(); stepFor = an; }
-  const band = (HIT_MODES.indexOf(m as HitMode) >= 0 && HIT_MODES.indexOf(m as HitMode) < 4 ? m : "kick") as Band;
-  let l = stepCache.get(band); if (!l) { l = cycleSteps(an.hits[band], an.grid, an.duration); stepCache.set(band, l); } return l;
+  const trig = isPicTrigger(m) ? m : picTriggerFromHits(m);
+  const key = `${trig}|${picSens.toFixed(3)}|${picMinGap.toFixed(3)}`;
+  let l = stepCache.get(key);
+  if (!l) {
+    l = buildPicTimes(an, trig, { sensitivity: picSens, minGap: picMinGap });
+    stepCache.set(key, l);
+  }
+  return l;
 }
-function cycleBeats(): number[] { return stepsFor(hitMode); }
+function cycleBeats(): number[] { return stepsFor(picTrigger); }
 function countIn(l: number[], a: number, b: number) { const lb = (x: number) => { let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m]! <= x) lo = m + 1; else hi = m; } return lo; }; return lb(b) - lb(a); }
 function cyclePic(t: number): Pic | null {
   const list = pool(); if (list.length < 2) return null;
   let a = anchor;
   if (take && !recording) { const lt = lastEventT(take, t, ["pic", "hold"]); a = { t: Math.max(0, lt), pic: stateAt(take, Math.max(0, lt)).pic }; }
-  const n = Math.floor(countIn(cycleBeats(), a.t, t) / swapEvery(mayhem));
+  const every = picSwapEvery(picTrigger, mayhem);
+  const n = Math.floor(countIn(cycleBeats(), a.t, t) / every);
   const start = pics[a.pic], i0 = Math.max(0, start ? list.indexOf(start) : 0);
   return list[((i0 + n) % list.length + list.length) % list.length]!;
 }
@@ -1422,16 +1505,27 @@ function warmOne() {
   gl.viewport(0, 0, W, H);
   p.warmed = true;
 }
+function syncSwapHud() {
+  const el = $("swapn");
+  // Counter stays visible whenever Beat cycle is on (flash is optional via click).
+  const show = !!beatCycle;
+  el.hidden = !show;
+  el.classList.toggle("on", show);
+  el.classList.toggle("flash-off", show && !showSwapFlash);
+  const n = cur ? pics.indexOf(cur) + 1 : 0;
+  const lab = PIC_TRIGGER_LABEL[picTrigger];
+  el.textContent = show ? `${lab} · pic ${n || "—"} · ×${swapShown}` : "";
+  el.title = show
+    ? (showSwapFlash ? "Picture cuts — click to turn stage flash off" : "Picture cuts — click to turn stage flash on")
+    : "Turn on Beat cycle to cut pictures on hits";
+  const side = $("pic-cuts");
+  if (side) side.textContent = beatCycle ? `Cuts on ${lab}: ×${swapShown}` : "Beat cycle off — turn on Beat cycle pad";
+}
 function notePicSwap(from: Pic | null, to: Pic | null) {
   if (!to || from === to) return;
   swapShown++; swapFlashAt = performance.now();
-  const el = $("swapn");
-  el.hidden = !showSwapFlash;
-  if (showSwapFlash) {
-    const n = pics.indexOf(to);
-    el.textContent = `pic ${n + 1} · ×${swapShown}`;
-    $("phone").classList.add("swapflash");
-  }
+  syncSwapHud();
+  if (showSwapFlash) $("phone").classList.add("swapflash");
 }
 function tickSwapFlash(now: number) {
   if (!showSwapFlash) { $("phone").classList.remove("swapflash"); return; }
@@ -1786,7 +1880,8 @@ function currentTemplate() {
     take, songName: songKey, grid: a.grid, fps: exportFps, appVersion: __APP_VERSION__, alignEnv: (() => { const e = songEnv(); return e ? envToB64(e) : undefined; })(),
     presetName: (id) => PRESETS.find((p) => p.id === id)?.name ?? id,
     picNames: pics.map((p, i) => p.name ?? p.def?.split("/").pop() ?? `picture-${i + 1}`),
-    ctx: { duration: songDur(), picCount: pics.length, swapEvery,
+    ctx: { duration: songDur(), picCount: pics.length,
+      swapEvery: (m, h) => picSwapEvery(picTriggerFromHits(h ?? hitsFromPicTrigger(picTrigger)), m),
       beats: (m) => stepsFor(m) },
   });
   const tp = tpl as LiveTemplate & { lyricPulse?: PulseSetting };
@@ -2300,6 +2395,20 @@ const egCustom = (colors: string[]) => setEg({ palette: "custom", custom: colors
 $("eg-on").onchange = (e) => setEg({ on: (e.target as HTMLInputElement).checked });
 for (const k of EG_RANGES) $("eg-" + k).oninput = (e) => setEg({ [k]: +(e.target as HTMLInputElement).value } as Partial<EdgeGlitchState>);
 $("eg-beatSync").onchange = (e) => setEg({ beatSync: (e.target as HTMLInputElement).checked });
+{
+  const egPic = $<HTMLSelectElement>("eg-picOn");
+  if (egPic) {
+    const saved = localStorage.getItem("redactedlive.egPicOn") || "";
+    egPic.value = isPicTrigger(saved) ? saved : "kick";
+    egPic.onchange = () => {
+      const v = egPic.value as PicTrigger;
+      localStorage.setItem("redactedlive.egPicOn", v);
+      // Keep picture cuts and glitch-on-hit aligned when user picks from either control.
+      toast(`Glitch beat-sync listens for: ${PIC_TRIGGER_LABEL[v]}`, true);
+    };
+  }
+}
+
 $("eg-anywhere").onchange = (e) => setEg({ anywhere: (e.target as HTMLInputElement).checked });
 $("eg-reveal").onchange = (e) => setEg({ reveal: (e.target as HTMLInputElement).checked });
 $("eg-signature").onclick = () => { setEg({ ...REDACTED_GLITCH_SIGNATURE }); toast("Signature REDACTED Glitch", true); };
