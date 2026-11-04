@@ -23,6 +23,7 @@ import { saveCard, loadCard } from "./cardstore";
 import { mountClipList, getTrim, setTrim, type ClipItem } from "./clips";
 import { makeZip, type ZipEntry } from "./zip";
 import { decodeGif, gifFrameAt, isGif } from "./gif";
+import { nextFramesToWarm, swapFlashLeft, warmOrder, cycleIndex as gifCycleIndex } from "./gifswap";
 import { buildProject, projectFileName } from "./moshproject";
 import type { NudgeFx } from "./take";
 import { onsetEnvelope, monoOf, envToB64, envFromB64, findShift } from "./align";
@@ -284,7 +285,10 @@ function sniffImage(b: Uint8Array): "gif" | "webp" | "png" | "jpeg" | "other" {
 }
 function hasAcTL(b: Uint8Array) { for (let i = 8; i + 8 < b.length && i < 1 << 20;) { const n = (b[i]! << 24 | b[i + 1]! << 16 | b[i + 2]! << 8 | b[i + 3]!) >>> 0; const t = String.fromCharCode(b[i + 4]!, b[i + 5]!, b[i + 6]!, b[i + 7]!); if (t === "acTL") return true; if (t === "IDAT") return false; i += 12 + n; } return false; }
 function setGif(p: Pic, f: File, frames: ImageBitmap[], starts: number[], dur: number) {
-  p.gif = { frames, starts, i: -1 }; p.kind = "gif"; p.dur = dur; p.key = clipKey(f); p.size = f.size; p.w = frames[0]!.width; p.h = frames[0]!.height; delete p.gifFail;
+  // v0.25: keep every decoded frame resident. Frame 0 goes on the GPU now so a beat cut is an
+  // index change, not a reload. Remaining frames warm in the background (see warmPoolGifs).
+  p.gif = { frames, starts, i: 0, tex: frames.map(() => null) }; p.kind = "gif"; p.dur = dur; p.key = clipKey(f); p.size = f.size; p.w = frames[0]!.width; p.h = frames[0]!.height; delete p.gifFail;
+  ensureGifTex(p, 0); p.warmed = true;
 }
 function markGifFail(p: Pic, f: File, why: string) {
   delete p.gif; p.kind = "gif"; p.gifFail = why; p.key ??= clipKey(f); p.size = f.size;
@@ -299,25 +303,42 @@ function ensureGifTex(p: Pic, i: number): WebGLTexture {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, g.frames[i]!);
   g.tex[i] = t; return t;
 }
+function gifReadyFlags(p: Pic): boolean[] {
+  const g = p.gif!; if (!g.tex) g.tex = g.frames.map(() => null);
+  return g.tex.map((t) => !!t);
+}
+/** Upload up to `budget` missing frames for one GIF. Returns remaining budget. */
+function warmGifBudget(p: Pic, budget: number): number {
+  if (!p.gif || budget < 1) return budget;
+  const need = nextFramesToWarm(gifReadyFlags(p), p.gif.i, budget);
+  for (const i of need) ensureGifTex(p, i);
+  return budget - need.length;
+}
 /** Point the clip at the frame for song time t. Upload only if that frame isn't on the GPU yet. */
 function syncGif(p: Pic, t: number) {
   const g = p.gif!, i = gifFrameAt(g.starts, clipTime(p, t));
   g.i = i; if (!g.tex?.[i]) ensureGifTex(p, i);
 }
-/** Upload the frame on screen and the next one. One upload per call, off the draw.
- * Older frames are dropped so a long clip doesn't fill GPU memory. */
+/** v0.25: never free GIF frame textures. Old code dropped frames >2 ahead, so every loop and
+ * every beat cut re-uploaded — swaps lagged the beat (or looked like they never fired). */
 function prefetchGif(p: Pic | null) {
-  const g = p?.gif; if (!g || g.frames.length < 2) return;
-  const n = g.frames.length, i0 = g.i < 0 ? 0 : g.i, next = (i0 + 1) % n;
-  if (!g.tex?.[i0]) { ensureGifTex(p!, i0); return; }
-  if (!g.tex[next]) ensureGifTex(p!, next);
-  if (!g.tex) return;
-  for (let j = 0; j < n; j++) {
-    const ahead = (j - i0 + n) % n;
-    if (ahead > 2 && g.tex[j]) { gl.deleteTexture(g.tex[j]!); g.tex[j] = null; }
+  if (!p?.gif || p.gif.frames.length < 2) return;
+  warmGifBudget(p, 4);
+}
+/** Warm current + next cycle GIF first, then the rest of the pool, a few frames per tick. */
+function warmPoolGifs() {
+  const list = pool().filter((x) => x.gif && x.gif.frames.length > 1);
+  if (!list.length) return;
+  const curI = Math.max(0, cur && list.includes(cur) ? list.indexOf(cur) : 0);
+  const nextI = gifCycleIndex(curI, 1, list.length);
+  let budget = 4;
+  for (const pi of warmOrder(list.length, curI, nextI)) {
+    if (budget < 1) break;
+    budget = warmGifBudget(list[pi]!, budget);
   }
 }
 (window as any).__gifFrame = () => (cur?.gif ? cur.gif.i : -1);
+(window as any).__gifReady = (i: number) => { const p = pics[i]; return p?.gif ? gifReadyFlags(p).filter(Boolean).length : 0; };
 // ---- Clips (v0.13): video pictures with per-clip trims, audio clips listed for trimming ----
 const VIDEO_EXT = /\.(mp4|mov|m4v|webm)$/i;
 const isVideo = (f: File) => f.type.startsWith("video/") || VIDEO_EXT.test(f.name);
@@ -438,7 +459,9 @@ function clearPics() { for (const p of [...pics]) removePic(p); held = []; cur =
 function step(d: number) {
   const list = pool(); if (!list.length) return;
   const i = cur ? list.indexOf(cur) : -1;
+  const prev = cur;
   cur = list[((i + d) % list.length + list.length) % list.length]!; markThumbs();
+  notePicSwap(prev, cur);
 }
 /** Cheap highlight update (no DOM rebuild, so clicks never land on a stale strip). */
 function markThumbs() {
@@ -590,6 +613,8 @@ setInterval(() => {
 // ---------- Look state ----------
 let frozen = false;
 let mayhem = 0.45, beatCycle = true, beatsSinceSwap = 0, beatIndex = 0;
+/** v0.25: brief stage flash + HUD counter so GIF beat-cuts are obvious. Click #swapn to toggle. */
+let swapFlashAt = 0, swapShown = 0, showSwapFlash = localStorage.getItem("redactedlive.showSwaps") !== "0";
 let staticAmt = 0.5, staticOn = false, crackle = 0, buzz = 0, sBurst = 0, hiS = 0;
 let midS = 0, beatLen = 0.5, lastBeatMs = 0;
 let hit = 0, burst = 0, burstFired = false, bassS = 0, energyS = 0, zoom = 1;
@@ -623,6 +648,7 @@ function renderFrame(nowMs: number) {
   const songT = offline ? offline.t : audio.el && analysis && !liveFeel ? audio.el.currentTime : -1;
   reseed(songT >= 0 ? Math.round(songT * 60) : stats.frames);
   studioFrame();
+  tickSwapFlash(nowMs);
   if (!offline) { liveMotionFrame(songT); liveHeartsFrame(songT); }
   fpsN++; if (nowMs - fpsT >= 500) { stats.fps = Math.round((fpsN * 1000) / (nowMs - fpsT)); fpsN = 0; fpsT = nowMs; $("fps").textContent = `${stats.fps} fps · ${perf.p95().toFixed(1)} ms`; stats.frameP95 = +perf.p95().toFixed(2); stats.frameAvg = +perf.avg().toFixed(2); }
   stats.frames++;
@@ -1208,6 +1234,15 @@ clipInput.onchange = () => { if (clipInput.files?.length) { fromClipBtn = true; 
 $("kp-float-btn").onclick = () => toggleFloatingKeypad();
 (window as any).__keypad = { triggerSlot, kpCmd, slotLooks, get quantize() { return quantize; }, get pending() { return pendingLook; }, get step() { return pendingStep; } };
 $("pad-cycle").classList.toggle("on", beatCycle);
+$("pad-cycle").title = "Cycle pictures on the beat (C). GIFs stay preloaded so the cut is instant.";
+{ const el = $("swapn");
+  el.hidden = true; // shown on first cut when flash is on
+  el.onclick = () => {
+    showSwapFlash = !showSwapFlash; localStorage.setItem("redactedlive.showSwaps", showSwapFlash ? "1" : "0");
+    el.hidden = !showSwapFlash; $("phone").classList.remove("swapflash");
+    toast(showSwapFlash ? "Swap flash ON — watch the stage edge + counter on each picture cut" : "Swap flash OFF", true);
+  };
+}
 for (const k of Object.keys(actions)) $("pad-" + k).addEventListener("click", actions[k]!);
 $("mic").onclick = startMic;
 const songInput = $<HTMLInputElement>("audiofile");
@@ -1387,6 +1422,21 @@ function warmOne() {
   gl.viewport(0, 0, W, H);
   p.warmed = true;
 }
+function notePicSwap(from: Pic | null, to: Pic | null) {
+  if (!to || from === to) return;
+  swapShown++; swapFlashAt = performance.now();
+  const el = $("swapn");
+  el.hidden = !showSwapFlash;
+  if (showSwapFlash) {
+    const n = pics.indexOf(to);
+    el.textContent = `pic ${n + 1} · ×${swapShown}`;
+    $("phone").classList.add("swapflash");
+  }
+}
+function tickSwapFlash(now: number) {
+  if (!showSwapFlash) { $("phone").classList.remove("swapflash"); return; }
+  if (swapFlashLeft(now, swapFlashAt) <= 0) $("phone").classList.remove("swapflash");
+}
 /** v0.17.4: keep the next picture warm, and if the display loop stalled, present the cut from the audio tick. */
 function clockPictures() {
   if (offline || exporting) return;
@@ -1405,7 +1455,9 @@ function clockPictures() {
   if (want && want !== cur) wantWarm(want, true);
   if (soon && soon !== want) wantWarm(soon, true);
   if (warmQ.length) warmOne();
-  prefetchGif(soon?.gif ? soon : cur);
+  // Preload ALL GIFs in the pool (current + next first). Swap becomes an index change.
+  if (beatCycle) warmPoolGifs();
+  else prefetchGif(soon?.gif ? soon : cur);
 }
 
 // ---- Recording / editing hook ----
@@ -1544,7 +1596,7 @@ function studioFrame() {
       for (const e of take.events) if (e.type === "burst" && e.t > burstT && e.t <= t) { applying = true; actions.burst!(); applying = false; }
     }
     burstT = t;
-    if (songCycle()) { const p = cyclePic(t); if (p && p !== cur) cur = p; }
+    if (songCycle()) { const p = cyclePic(t); if (p && p !== cur) { const prev = cur; cur = p; notePicSwap(prev, p); } }
     return;
   }
   if (el && songMode()) {
@@ -1559,7 +1611,7 @@ function studioFrame() {
       burstT = t;
     }
     // A queued keypad step owns this beat; cyclePic would advance and then the step would skip one.
-    if (songCycle() && !pendingStep) { const p = cyclePic(t); if (p && p !== cur) { cur = p; markThumbs(); } }
+    if (songCycle() && !pendingStep) { const p = cyclePic(t); if (p && p !== cur) { const prev = cur; cur = p; markThumbs(); notePicSwap(prev, p); } }
   }
   tl.tick();
   showClock();
