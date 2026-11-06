@@ -3,7 +3,8 @@ import { unzipSync } from "fflate";
 import { AudioEngine } from "./audio";
 import { fitCard } from "./fitcard";
 import { wordShapes } from "./wordshapes";
-import { analyzeSong, HitCursor, BANDS, featAt, gridBeat, type Band, type HitMap, type Analysis } from "./hits";
+import { analyzeSong, HitCursor, BANDS, featAt, gridBeat, type HitMap, type Analysis } from "./hits";
+import { gateHitStream, autoPictureCuts, watchableMinGap, hitModeAfterHitsValue, type GatedHit } from "./fxtrigger";
 import { combLook, setCombLook } from "./presets/static-comb-look";
 import { applyComb, combDrive, COMB_OFF, type CombState } from "./comb";
 import { EdgeGlitch, EDGE_GLITCH_DEFAULT, REDACTED_GLITCH_SIGNATURE, type EdgeGlitchState } from "./edgeglitch";
@@ -549,7 +550,12 @@ let hitMode: HitMode = (localStorage.getItem("redactedlive.hits") as HitMode) ||
 if (!HIT_MODES.includes(hitMode)) hitMode = "kick";
 let seekHooked: HTMLAudioElement | null = null;
 let analysis: Analysis | null = null, onAnalysis = (_a: Analysis) => {};
-let hitMap: HitMap | null = null, cursors: Record<Band, HitCursor> | null = null, analyzing = -1, randBand: Band = "kick", randLeft = 8;
+let hitMap: HitMap | null = null, analyzing = -1;
+/** Cached gated look-triggers. Key "" forces a rebuild (mode switch / new song). */
+let effectKey = "";
+let effectList: GatedHit[] = [];
+let effectCursor: HitCursor | null = null;
+const effectBand = new Map<number, string>();
 const hitLog: { t: number; lag: number; band: string }[] = [];
 const hitsBtn = $<HTMLButtonElement>("hits-on");
 function showHits() {
@@ -557,7 +563,7 @@ function showHits() {
   hitsBtn.classList.toggle("busy", analyzing >= 0);
   hitsBtn.title = hitMap ? `Found ${BANDS.map((b) => `${hitMap![b].length} ${b}`).join(", ")}. Click to change.` : "Load a song to separate kick / snare / cymbal / guitar";
 }
-hitsBtn.onclick = () => { hitMode = HIT_MODES[(HIT_MODES.indexOf(hitMode) + 1) % HIT_MODES.length]!; localStorage.setItem("redactedlive.hits", hitMode); showHits(); rec("hits", hitMode); };
+hitsBtn.onclick = () => { hitMode = HIT_MODES[(HIT_MODES.indexOf(hitMode) + 1) % HIT_MODES.length]!; localStorage.setItem("redactedlive.hits", hitMode); showHits(); effectKey = ""; rec("hits", hitMode); };
 showHits();
 
 // ---------- Change picture on: real onsets (kick/snare/hi-hat/any) or grid (beat/bar) ----------
@@ -574,51 +580,75 @@ function showPicOn() {
   const lab = PIC_TRIGGER_LABEL[picTrigger];
   $("pad-cycle").title = `Cycle pictures on ${lab} (C). GIFs stay preloaded so the cut is instant.`;
   const hint = $("pic-on-hint");
+  const effGap = watchableMinGap(picTrigger, picMinGap, analysis?.grid.period);
   if (hint) hint.textContent = picTrigger === "beat" || picTrigger === "bar"
     ? `${lab} (tempo grid)`
-    : `${lab} · real hits · gap ${picMinGap.toFixed(2)}s · sens ${Math.round(picSens * 100)}%`;
+    : `${lab} · real hits · gap ${effGap.toFixed(2)}s · sens ${Math.round(picSens * 100)}%`;
   syncSwapHud();
+}
+/** Apply a Hits-on / take value. Beat and bar clear a stuck all-hit stream. */
+function applyHitSelection(hitsValue: string, persist: boolean) {
+  const next = hitModeAfterHitsValue(hitMode, hitsValue);
+  if (!HIT_MODES.includes(next as HitMode) || next === hitMode) return;
+  hitMode = next as HitMode;
+  if (persist) localStorage.setItem("redactedlive.hits", hitMode);
+  effectKey = "";
+  showHits();
 }
 function setPicTrigger(t: PicTrigger, record = true) {
   picTrigger = t;
   localStorage.setItem("redactedlive.picOn", t);
-  // Keep take.hits in sync so export/template use the same timeline.
-  const h = hitsFromPicTrigger(t);
-  if (HIT_MODES.includes(h as HitMode) || h === "beat" || h === "bar" || h === "cymbal" || h === "all") {
-    if (HIT_MODES.includes(h as HitMode)) { hitMode = h as HitMode; localStorage.setItem("redactedlive.hits", hitMode); showHits(); }
-  }
+  // Any hit turns Hits-on to All. Every beat / bar must turn that stream back
+  // off, or looks keep retriggering on every hat after the control moves.
+  applyHitSelection(hitsFromPicTrigger(t), true);
   stepCache.clear();
   showPicOn();
   if (record) rec("hits", hitsFromPicTrigger(t));
 }
 
 async function analyze(f: File) {
-  hitMap = null; cursors = null; analysis = null; analyzing = 0; showHits();
+  hitMap = null; analysis = null; effectKey = ""; effectList = []; effectCursor = null; effectBand.clear(); analyzing = 0; showHits();
   try {
     const an = await analyzeSong(f, (p) => { analyzing = p; showHits(); });
-    analysis = an; const m = an.hits; hitMap = m; onAnalysis(an); altRecalc(); cursors = Object.fromEntries(BANDS.map((b) => [b, new HitCursor(m[b])])) as Record<Band, HitCursor>;
+    analysis = an; hitMap = an.hits; onAnalysis(an); altRecalc();
   } catch (e) { console.warn("analysis failed", e); }
   analyzing = -1; showHits();
+}
+/** Rebuild gated look-triggers. Cursor parks at `t` so a mode switch does not replay the whole song. */
+function syncEffectClock(t: number) {
+  if (!analysis) { effectList = []; effectCursor = null; effectKey = ""; effectBand.clear(); return; }
+  const h = analysis.hits;
+  const key = `${hitMode}|${h.kick.length}:${h.snare.length}:${h.cymbal.length}:${h.guitar.length}|${analysis.grid.offset}|${analysis.grid.period}|${analysis.duration}`;
+  if (key === effectKey && effectCursor) return;
+  effectKey = key;
+  effectList = gateHitStream(h, hitMode, { duration: analysis.duration, grid: analysis.grid });
+  effectBand.clear();
+  for (const hit of effectList) effectBand.set(hit.t, hit.band);
+  effectCursor = new HitCursor(effectList.map((hit) => hit.t));
+  effectCursor.reset(t);
 }
 /** Song-clock hit for the current mode, or null when there's no analysis (mic / still analyzing). */
 function songHit(): boolean | null {
   const el = audio.el;
-  if (!hitMap || !cursors || !el) return null;
-  if (el !== seekHooked) { seekHooked = el; el.addEventListener("seeked", () => { if (cursors) for (const b of BANDS) cursors[b].reset(el.currentTime); }); }
-  const t = el.currentTime, on: Partial<Record<Band, number[]>> = {};
-  for (const b of BANDS) { const h = cursors[b].step(t); if (h.length) on[b] = h; }
-  if (on.cymbal && !el.paused) trackHi = true;
-  const crossed = BANDS.filter((b) => on[b] !== undefined);
-  if (el.paused || !crossed.length) return false;
-  let band: string | null = null;
-  if (hitMode === "all") band = crossed.join("+");
-  else if (hitMode === "random") { if (crossed.includes(randBand)) { band = randBand; if (--randLeft <= 0) { randBand = BANDS[Math.floor(rand() * 4)]!; randLeft = 8; } } }
-  else if (crossed.includes(hitMode)) band = hitMode;
-  if (!band) return false;
-  for (const b of crossed.filter((b) => band!.split("+").includes(b))) for (const o of on[b]!) hitLog.push({ t: o, lag: +(t - o).toFixed(3), band: b }); if (hitLog.length > 4000) hitLog.shift();
+  if (!hitMap || !analysis || !el) return null;
+  const t = el.currentTime;
+  syncEffectClock(t);
+  if (el !== seekHooked) { seekHooked = el; el.addEventListener("seeked", () => { effectCursor?.reset(el.currentTime); }); }
+  // While paused, keep the cursor on the playhead so hitting play doesn't dump a backlog of onsets.
+  if (el.paused) { effectCursor?.reset(t); return false; }
+  const crossed = effectCursor!.step(t);
+  if (!crossed.length) return false;
+  for (const o of crossed) {
+    const band = effectBand.get(o) ?? hitMode;
+    // Hi-hat crackle only when this mode actually kept a cymbal. Hats used to
+    // force a tick in every mode, so turning All off didn't calm a busy section.
+    if (band === "cymbal") trackHi = true;
+    hitLog.push({ t: o, lag: +(t - o).toFixed(3), band });
+  }
+  if (hitLog.length > 4000) hitLog.splice(0, hitLog.length - 4000);
   return true;
 }
-(window as any).__hits = () => ({ mode: hitMode, analyzing, map: hitMap, log: hitLog, grid: analysis?.grid ?? null });
+(window as any).__hits = () => ({ mode: hitMode, analyzing, map: hitMap, log: hitLog, grid: analysis?.grid ?? null, gated: effectList });
 (window as any).__picOn = () => ({ trigger: picTrigger, sens: picSens, minGap: picMinGap, times: analysis ? stepsFor(picTrigger) : [], swaps: swapShown });
 (window as any).__setPicOn = (t: PicTrigger, o?: { sens?: number; minGap?: number }) => {
   if (o?.sens != null) { picSens = o.sens; localStorage.setItem("redactedlive.picSens", String(picSens)); }
@@ -626,7 +656,7 @@ function songHit(): boolean | null {
   setPicTrigger(t, false);
 };
 (window as any).__seekTo = (t: number) => { if (audio.el) { audio.el.currentTime = t; void audio.el.play(); } };
-(window as any).__setHits = (m: HitMode) => { hitMode = m; showHits(); hitLog.length = 0; };
+(window as any).__setHits = (m: HitMode) => { hitMode = m; effectKey = ""; showHits(); hitLog.length = 0; };
 
 /** Song mode: levels come from the offline track (same every run). "?feel=live" keeps the old live analyser. */
 let liveFeel = new URLSearchParams(location.search).get("feel") === "live" || localStorage.getItem("redactedlive.feel") === "live";
@@ -1431,7 +1461,7 @@ function applyLook(st: LookState) {
     if (st.static !== staticOn) { staticOn = st.static; $("pad-static").classList.toggle("on", staticOn); }
     if (Math.abs(st.mayhem - mayhem) > 1e-4) { mayhem = st.mayhem; mh.value = String(Math.round(mayhem * 100)); $("mayhem-val").textContent = mh.value; }
     if (st.cycle !== beatCycle) { beatCycle = st.cycle; $("pad-cycle").classList.toggle("on", beatCycle); }
-    if (st.hits !== hitMode && HIT_MODES.includes(st.hits as HitMode)) { hitMode = st.hits as HitMode; showHits(); }
+    applyHitSelection(st.hits, false);
     {
       const pt = picTriggerFromHits(st.hits);
       if (pt !== picTrigger) { picTrigger = pt; localStorage.setItem("redactedlive.picOn", pt); stepCache.clear(); showPicOn(); }
@@ -1447,15 +1477,20 @@ const stepCache = new Map<string, number[]>(); let stepFor: Analysis | null = nu
 function stepsFor(m: string): number[] {
   const an = analysis!; if (stepFor !== an) { stepCache.clear(); stepFor = an; }
   const trig = isPicTrigger(m) ? m : picTriggerFromHits(m);
-  const key = `${trig}|${picSens.toFixed(3)}|${picMinGap.toFixed(3)}`;
+  const gap = watchableMinGap(trig, picMinGap, an.grid.period);
+  const key = `${trig}|${picSens.toFixed(3)}|${gap.toFixed(3)}`;
   let l = stepCache.get(key);
   if (!l) {
-    l = buildPicTimes(an, trig, { sensitivity: picSens, minGap: picMinGap });
+    l = buildPicTimes(an, trig, { sensitivity: picSens, minGap: gap });
     stepCache.set(key, l);
   }
   return l;
 }
-function cycleBeats(): number[] { return stepsFor(picTrigger); }
+function cycleBeats(): number[] {
+  // Beat cycle off: no automatic cuts, even if the onset list is dense.
+  if (!beatCycle || !analysis) return [];
+  return autoPictureCuts(true, stepsFor(picTrigger));
+}
 function countIn(l: number[], a: number, b: number) { const lb = (x: number) => { let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m]! <= x) lo = m + 1; else hi = m; } return lo; }; return lb(b) - lb(a); }
 function cyclePic(t: number): Pic | null {
   const list = pool(); if (list.length < 2) return null;
@@ -1777,10 +1812,17 @@ function showRangeInfo() {
   $("exp-len").textContent = r.b > r.a ? `Length ${(r.b - r.a).toFixed(2)} s` : "To must be after From";
 }
 function offlineAudio(prev: number, t: number): AudioFrame {
-  const an = analysis!, v = featAt(an.feat, t), h = an.hits;
-  const bands: Band[] = HIT_MODES.indexOf(hitMode) < 4 ? [hitMode as Band] : hitMode === "all" ? BANDS : ["kick"];
-  const beat = bands.some((b) => countIn(h[b], prev, t) > 0);
-  return { bassRaw: v.bass, mid: v.mid, hi: v.hi, energy: v.energy, bass: v.bass, hiHit: countIn(h.cymbal, prev, t) > 0, beat, flux: 0, bpm: Math.round(an.grid.bpm) };
+  const an = analysis!, v = featAt(an.feat, t);
+  // Same gated list as live playback, so export cannot strobe on raw onsets either.
+  syncEffectClock(t);
+  let beat = false, hi = false;
+  for (const h of effectList) {
+    if (h.t <= prev + 1e-9) continue;
+    if (h.t > t + 1e-9) break;
+    beat = true;
+    if (h.band === "cymbal") hi = true;
+  }
+  return { bassRaw: v.bass, mid: v.mid, hi: v.hi, energy: v.energy, bass: v.bass, hiHit: hi, beat, flux: 0, bpm: Math.round(an.grid.bpm) };
 }
 let offPrev = 0;
 async function renderOffline(t: number, dt: number) {
