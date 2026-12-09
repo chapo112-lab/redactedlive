@@ -1,4 +1,49 @@
-# redactedLive — Phase 0 (Ghost Peel live)
+# redactedLive Next
+
+Next is a second app in this same folder. Classic is still here and still works the way it did.
+
+## Install (once)
+
+You need [Bun](https://bun.sh). On a Mac or on Zorin:
+
+```
+git clone https://github.com/chapo112-lab/redactedlive.git
+cd redactedlive
+```
+
+The launchers run `bun install` for you.
+
+## Open Next on a Mac
+
+Double-click `launch/redactedLive Next.command`.
+
+The first time, macOS may block it. Right-click the file, choose Open, then Open again. After that, a double-click is enough.
+
+Next opens at http://localhost:4713/next.html
+
+## Open Next on Zorin (Linux)
+
+Double-click `launch/start-next.sh`. If the file manager asks, allow it to run.
+
+Or, one time, run `launch/install-linux.sh`. Next and Classic then show up in the app menu.
+
+## Open Classic
+
+Double-click `launch/redactedLive Classic.command` on a Mac, or `launch/start-classic.sh` on Linux. Classic opens at http://localhost:4703. It does not use Next's saves, and Next does not use Classic's saves.
+
+## Copy old projects
+
+In Next, open Help and click **Copy from Classic**. Classic has to be running (its launcher). The copy page reads your old projects and sends a copy. It does not move or delete them. You can also download a backup file from that page and use **Load a backup file** in Next.
+
+## Where exports go
+
+Next writes MP4s to **Movies/redactedLive** on a Mac and **Videos/redactedLive** on Linux. The export window shows the exact file path and has an **Open folder** button. Install `ffmpeg` if you want Linux Chrome's Opus audio turned into AAC for TikTok.
+
+A printable guide is in `docs/next-guide.html`. Open it in Chrome and use Print, then Save as PDF.
+
+---
+
+# redactedLive Classic — Phase 0 (Ghost Peel live)
 Real-time, audio-reactive Ghost Peel in the browser (WebGL2). Shaders ported from openmosh
 (`src/lib/gl/ghost-shader.ts` + the Color Peel shader in `src/lib/gl/novel-shaders.ts`; preset values from `src/lib/effects/ghost.ts` "ghost-peel").
 
