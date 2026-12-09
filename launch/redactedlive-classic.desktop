@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=redactedLive Classic
+Comment=Open the original redactedLive
+Terminal=true
+Categories=AudioVideo;
+Exec=bash -c 'exec "$(dirname "$(readlink -f "%k")")/start-classic.sh"'

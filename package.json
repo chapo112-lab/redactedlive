@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun scripts/free-port.mjs 4703 && vite --port 4703 --strictPort --host localhost --open",
+    "next": "bun scripts/free-port.mjs 4713 && echo '  redactedLive Next: http://localhost:4713/next.html' && vite --port 4713 --strictPort --host localhost --open /next.html",
     "build": "bun -e \"import('./scripts/presets-lib.mjs').then(m=>m.writeIndex())\" && tsc --noEmit && vite build",
     "test": "bun test tests",
     "preview": "vite preview --port 4703 --strictPort --host localhost",

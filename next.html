@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>redactedLive Next</title>
+<link rel="stylesheet" href="/src/next/style.css" />
+</head>
+<body class="edit">
+<div id="app">
+  <header id="top">
+    <section class="card" id="song-card" aria-label="Song">
+      <div class="row">
+        <button id="play" type="button" class="big">Play</button>
+        <button id="stop" type="button">Stop</button>
+        <button id="load-song" type="button">Load song</button>
+      </div>
+      <div id="song-name">No song yet</div>
+      <div class="row seek-row">
+        <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Song position" />
+        <span id="time">0:00 / 0:00</span>
+      </div>
+    </section>
+    <section class="card" id="beat-card" aria-label="Beat">
+      <div class="row">
+        <b id="bpm">BPM —</b>
+        <button id="tap" type="button">TAP</button>
+        <button id="bpm-auto" type="button">AUTO</button>
+        <button id="bpm-half" type="button">Half</button>
+        <button id="bpm-double" type="button">Double</button>
+        <span id="lights" aria-label="Beat lights"><i></i><i></i><i></i><i></i></span>
+        <button id="lock" type="button" class="switch" role="switch" aria-checked="false" aria-label="Lock to beat"><i></i></button>
+        <span>Lock to beat</span>
+      </div>
+    </section>
+    <section class="card" id="mode-card" aria-label="Edit or Live">
+      <div class="row mode-row">
+        <button id="mode-edit" type="button" class="mode on">EDIT</button>
+        <button id="mode-live" type="button" class="mode">LIVE</button>
+      </div>
+    </section>
+    <section class="card" id="rec-card" aria-label="Record and export">
+      <div class="row">
+        <button id="rec" type="button">REC</button>
+        <button id="export" type="button" class="primary">Export MP4</button>
+        <button id="help" type="button">Help</button>
+      </div>
+    </section>
+  </header>
+
+  <div id="mid">
+    <section class="card" id="bin" aria-label="Clip list">
+      <header class="card-h">Clip list</header>
+      <p class="hint">Click a clip, then click an empty square to place it. Numbered names stay in order. Drag the bar handles to trim.</p>
+      <div id="bin-scroll"><div id="bin-spacer"></div></div>
+      <div class="row">
+        <button id="add-clips" type="button">Add pictures</button>
+        <button id="clear-clips" type="button">Clear list</button>
+      </div>
+    </section>
+
+    <section class="card" id="stage-card" aria-label="Stage">
+      <header class="card-h">
+        <span>Stage</span>
+        <span id="fps" class="dim">—</span>
+      </header>
+      <div id="frame">
+        <canvas id="gl"></canvas>
+        <canvas id="words"></canvas>
+        <p id="stage-hint">Drop pictures or a song here</p>
+      </div>
+      <div class="row wrap">
+        <button type="button" data-aspect="9:16" class="aspect on">9:16</button>
+        <button type="button" data-aspect="4:5" class="aspect">4:5</button>
+        <button type="button" data-aspect="16:9" class="aspect">16:9</button>
+        <button id="calm" type="button" class="switch" role="switch" aria-checked="false" aria-label="Calm blocks"><i></i></button>
+        <span>Calm blocks</span>
+        <button id="smooth" type="button" class="switch" role="switch" aria-checked="true" aria-label="Smooth preview"><i></i></button>
+        <span>Smooth preview</span>
+        <button id="pop" type="button">Pop out</button>
+        <button id="burst" type="button">Burst</button>
+      </div>
+      <label class="row">Words for Word Shapes <input id="words" type="text" maxlength="40" placeholder="One to three words" /></label>
+      <p id="status" class="hint"></p>
+    </section>
+
+    <section class="card" id="fx" aria-label="FX rack">
+      <header class="card-h">FX rack</header>
+      <div id="clean-row">
+        <div>
+          <b>CLEAN</b>
+          <p class="hint">Every effect off. Flip it back and your settings return.</p>
+        </div>
+        <button id="clean" type="button" class="switch big-switch" role="switch" aria-checked="false" aria-label="CLEAN, every effect off"><i></i></button>
+      </div>
+      <div id="parts" class="row wrap"></div>
+      <div id="rack"></div>
+      <div class="row">
+        <button id="glitch-sound" type="button" class="switch" role="switch" aria-checked="false" aria-label="Glitch sounds"><i></i></button>
+        <span>Glitch sounds <span class="dim">(off unless you turn this on)</span></span>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" id="live-row" aria-label="Live controls">
+    <div id="matrix-wrap">
+      <header class="card-h">Clip matrix <span class="dim" id="layer-count"></span> <button id="fill-matrix" type="button">Fill from clip list</button></header>
+      <div id="matrix"></div>
+    </div>
+    <div id="xfader">
+      <header class="card-h">A/B crossfader</header>
+      <div class="ab">
+        <div class="side" id="side-a">A</div>
+        <div class="side" id="side-b">B</div>
+      </div>
+      <input id="xfade" type="range" min="0" max="1" step="0.01" value="0" aria-label="Crossfader" />
+      <div class="row wrap">
+        <button type="button" data-x="fade" class="xstyle on">Fade</button>
+        <button type="button" data-x="cut" class="xstyle">Cut</button>
+        <button type="button" data-x="glitch" class="xstyle">Glitch swap</button>
+      </div>
+      <div class="row">
+        <button id="xauto" type="button" class="switch" role="switch" aria-checked="false" aria-label="Bounce A and B on guitar riffs"><i></i></button>
+        <span>Auto: bounce A and B on guitar riffs</span>
+      </div>
+      <p class="hint">Fade, Cut, and Glitch swap do not flash white. Glitch swap keeps the picture visible.</p>
+    </div>
+  </section>
+
+  <section class="card" id="timeline-card" aria-label="Timeline">
+    <header class="card-h">
+      <span>Timeline</span>
+      <span class="row wrap">
+        <label>Nudge <select id="nudge-kind"><option>hum</option><option>vibrate</option><option>pulse</option></select></label>
+        <button id="undo" type="button">Undo</button>
+        <button id="redo" type="button">Redo</button>
+        <button id="zoom-out" type="button">Zoom out</button>
+        <button id="zoom-fit" type="button">Fit</button>
+        <button id="zoom-in" type="button">Zoom in</button>
+        <button id="loop-set" type="button">Set loop</button>
+        <button id="loop-on" type="button">Loop off</button>
+        <button id="save-loop" type="button">Save loop</button>
+      </span>
+    </header>
+    <div id="layer-switches"></div>
+    <p class="hint">Drag a block to move it. Click or drag the waveform to add a hum, vibrate, or pulse. Delete removes the selected block.</p>
+    <div id="timeline"></div>
+    <div id="show-box">
+      <header class="card-h">Light show</header>
+      <p class="hint">Assign a picture to a band, then put the show on the timeline. Calm plays when the song is quiet.</p>
+      <div id="light"></div>
+      <div class="row wrap">
+        <button id="light-on" type="button" class="switch" role="switch" aria-checked="false" aria-label="Light show"><i></i></button>
+        <span>Light show preview</span>
+        <label>Pattern <select id="pattern"><option value="series">In order</option><option value="big-small">Big to small</option><option value="corners">Corner to corner</option><option value="diagonal">Diagonal walk</option></select></label>
+        <label>Empty gaps <select id="gap-mode"><option value="random">Random picture from the set</option><option value="hold-word">Hold the last word</option></select></label>
+        <button id="bake-show" type="button">Put light show on the timeline</button>
+        <button id="double-lyrics" type="button">Double lyric cards</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<dialog id="export-dlg">
+  <h2>Export MP4</h2>
+  <p class="hint">No watermark. No end card. The flash check runs before anything is saved.</p>
+  <label>Preset <select id="exp-preset"></select></label>
+  <label>From <input id="exp-from" value="0:00" /></label>
+  <label>To <input id="exp-to" value="0:59" /></label>
+  <p id="exp-len" class="hint"></p>
+  <p id="exp-folder" class="hint"></p>
+  <p id="exp-flash" class="hint"></p>
+  <p id="exp-progress" class="hint"></p>
+  <p id="saved-path"></p>
+  <div class="row wrap">
+    <button id="exp-go" type="button" class="primary">Export MP4</button>
+    <button id="exp-anyway" type="button" hidden>Save anyway</button>
+    <button id="open-folder" type="button">Open folder</button>
+    <button id="exp-tpl" type="button">Export template</button>
+    <button id="exp-close" type="button">Close</button>
+  </div>
+</dialog>
+
+<dialog id="help-dlg">
+  <h2>Help</h2>
+  <div id="help-body"></div>
+  <div class="row">
+    <button id="help-close" type="button">Close</button>
+    <button id="copy-classic" type="button">Copy from Classic</button>
+    <button id="load-backup" type="button">Load a backup file</button>
+  </div>
+</dialog>
+
+<div id="toast" hidden></div>
+<input id="file-song" class="vh" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aiff" />
+<input id="file-clips" class="vh" type="file" accept="image/*,video/*,.gif,.png,.jpg,.jpeg,.webp,.mp4,.mov,.webm" multiple />
+<input id="file-json" class="vh" type="file" accept=".json,application/json" />
+<script type="module" src="/src/next/main.ts"></script>
+</body>
+</html>

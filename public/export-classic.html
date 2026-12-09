@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Copy Classic into Next</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
+  button { font: inherit; padding: 0.5rem 0.8rem; margin-right: 0.5rem; }
+  #out { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Copy Classic into Next</h1>
+<p>This reads your Classic projects in this browser and sends a copy to redactedLive Next. It does not delete or change anything in Classic.</p>
+<p id="where"></p>
+<button id="send" type="button">Copy into Next</button>
+<button id="save" type="button">Download a backup file</button>
+<p id="out"></p>
+<script>
+const out = document.getElementById("out");
+const where = document.getElementById("where");
+if (location.port !== "4703") {
+  where.textContent = "Open this page from Classic, at http://localhost:4703/export-classic.html. Next's own address cannot see Classic's saves. Classic itself is not changed by this page.";
+  document.getElementById("send").disabled = true;
+} else {
+  where.textContent = "You are on Classic's port. Your Classic projects stay where they are.";
+}
+function entries() {
+  const list = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith("redactedlive.")) list.push([k, localStorage.getItem(k)]);
+  }
+  return list;
+}
+function cards() {
+  return new Promise((ok) => {
+    const r = indexedDB.open("redactedlive-cards");
+    r.onerror = () => ok([]);
+    r.onsuccess = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains("cards")) { ok([]); return; }
+      const tx = db.transaction("cards", "readonly");
+      const store = tx.objectStore("cards");
+      const keysReq = store.getAllKeys();
+      const valsReq = store.getAll();
+      tx.oncomplete = () => {
+        const keys = keysReq.result || [];
+        const vals = valsReq.result || [];
+        ok(keys.map((k, i) => ({ key: String(k), blob: vals[i] })));
+      };
+      tx.onerror = () => ok([]);
+    };
+  });
+}
+document.getElementById("save").onclick = () => {
+  const blob = new Blob([JSON.stringify({ app: "redactedLive", kind: "classic-backup", at: Date.now(), entries: entries() })], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "redactedlive-classic-backup.json";
+  a.click();
+  out.textContent = "Backup file downloaded. Classic was not changed.";
+};
+async function send() {
+  const payload = { type: "rl-classic-backup", entries: entries(), cards: await cards() };
+  if (window.opener) {
+    window.opener.postMessage(payload, "http://localhost:4713");
+    out.textContent = "Sent a copy to Next (" + payload.entries.length + " saved items, " + payload.cards.length + " lyric cards). You can close this tab. Classic was not changed.";
+  } else {
+    out.textContent = "Next isn't the window that opened this page. Use Download a backup file, then in Next choose Load a backup file.";
+  }
+}
+document.getElementById("send").onclick = () => send();
+if (location.port === "4703" && new URLSearchParams(location.search).get("send") === "1") send();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=redactedLive Next
+Comment=Open redactedLive Next beside Classic
+Terminal=true
+Categories=AudioVideo;
+Exec=bash -c 'exec "$(dirname "$(readlink -f "%k")")/start-next.sh"'

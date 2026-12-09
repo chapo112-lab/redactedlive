@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""Speed check. Starts vite on :4713, loads a song in headless Chrome, measures
-frame time (p95 / avg) while playing and scrub latency, compares to perf/baseline.json.
+"""Speed check for redactedLive Classic. Starts vite on :4721 (Next owns :4713),
+loads a song in headless Chrome, measures frame time (p95 / avg) while playing and
+scrub latency, compares to perf/baseline.json.
 Usage: python3 scripts/perf.py SONG.mp3 [--save-baseline]"""
 import json, subprocess, sys, time, os, statistics, urllib.request
 from playwright.sync_api import sync_playwright
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 song = sys.argv[1]; save = "--save-baseline" in sys.argv
-srv = subprocess.Popen(["bunx", "vite", "--port", "4713", "--strictPort", "--host", "localhost"], cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+srv = subprocess.Popen(["bunx", "vite", "--port", "4721", "--strictPort", "--host", "localhost"], cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     for _ in range(60):
-        try: urllib.request.urlopen("http://localhost:4713/"); break
+        try: urllib.request.urlopen("http://localhost:4721/"); break
         except Exception: time.sleep(0.5)
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         pg = b.new_page(viewport={"width": 1600, "height": 900})
         errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
-        pg.goto("http://localhost:4713/?preset=electric-edge"); pg.wait_for_timeout(1500)
+        pg.goto("http://localhost:4721/?preset=electric-edge"); pg.wait_for_timeout(1500)
         pg.set_input_files("#audiofile", song)
         pg.wait_for_function("window.__live && window.__live.songTime > 0.5", timeout=30000)
         pg.wait_for_function("!document.querySelector('#hits-on').classList.contains('busy')", timeout=120000)
